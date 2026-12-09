@@ -1,0 +1,68 @@
+package com.mag7pulse.tracker
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.util.Locale
+
+object SignalNotifier {
+    private const val CHANNEL = "signals"
+    private const val PREFS = "mag7"
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun enabled(c: Context) = prefs(c).getBoolean("notif", true)
+    fun setEnabled(c: Context, v: Boolean) = prefs(c).edit().putBoolean("notif", v).apply()
+
+    /**
+     * Pure duplicate-prevention rule, unit-tested: notify only on a NEW
+     * breakout — a transition into CALL or PUT from a different, previously
+     * recorded signal. No notification on first sight (no previous state),
+     * none while the signal stays the same, and none for WAIT.
+     */
+    fun shouldNotify(previous: Signal?, current: Signal): Boolean =
+        previous != null && previous != current && current != Signal.WAIT
+
+    /** Fires a notification when a ticker newly breaks Support or Resistance. */
+    fun check(c: Context, quotes: List<Quote>) {
+        val p = prefs(c)
+        val e = p.edit()
+        for (q in quotes) {
+            val prevName = p.getString("sig_${q.symbol}", null)
+            val prev = prevName?.let { runCatching { Signal.valueOf(it) }.getOrNull() }
+            if (shouldNotify(prev, q.signal) && enabled(c)) {
+                val text = if (q.signal == Signal.CALL)
+                    "${q.symbol} broke Resistance $${fmt(q.resistance)} – CALL signal"
+                else
+                    "${q.symbol} broke Support $${fmt(q.support)} – PUT signal"
+                notify(c, q.symbol.hashCode(), text)
+            }
+            e.putString("sig_${q.symbol}", q.signal.name)
+        }
+        e.apply()
+    }
+
+    private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
+
+    private fun notify(c: Context, id: Int, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Signal alerts", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val n = NotificationCompat.Builder(c, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Mag 7 Pulse")
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(id, n)
+    }
+}
