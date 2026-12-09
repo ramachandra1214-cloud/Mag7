@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Mag 7 Pulse"
+        android:allowBackup="false"
         android:theme="@style/Theme.Mag7"
         android:usesCleartextTraffic="false">
         <activity

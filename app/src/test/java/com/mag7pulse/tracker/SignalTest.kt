@@ -1,6 +1,7 @@
 package com.mag7pulse.tracker
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -84,6 +85,36 @@ class SignalTest {
         assertEquals(10.0, quote(price = 110.0, support = 90.0, resistance = 120.0, prevClose = 100.0).dayChangePct, 0.001)
         assertEquals(0.0, quote(price = 110.0, support = 90.0, resistance = 120.0, prevClose = 0.0).dayChangePct, 0.001)
         assertEquals(0.0, quote(price = 110.0, support = 90.0, resistance = 120.0, prevClose = Double.NaN).dayChangePct, 0.001)
+    }
+
+    @Test
+    fun staleSignalIsWaitAndUnavailable() {
+        val q = quote(price = 150.0, support = 140.0, resistance = 142.50)
+            .copy(signalQuality = DataQuality.STALE)
+        assertEquals(Signal.WAIT, q.signal)
+        assertFalse(q.signalAvailable)
+        assertEquals("WAIT — SIGNAL DATA UNAVAILABLE", q.signalUnavailableText)
+    }
+
+    @Test
+    fun mockSignalIsWaitAndUnavailable() {
+        val q = quote(price = 150.0, support = 140.0, resistance = 142.50)
+            .copy(signalQuality = DataQuality.MOCK)
+        assertEquals(Signal.WAIT, q.signal)
+        assertFalse(q.signalAvailable)
+    }
+
+    @Test
+    fun iexDisplayPriceDoesNotReplaceSignalPrice() {
+        val q = quote(price = 141.0, support = 140.0, resistance = 142.50).copy(
+            display = PriceSnapshot(
+                TradingSession.REGULAR, 200.0, null, 1L,
+                Sources.IEX, DataQuality.REALTIME, Sources.IEX_ONLY,
+            ),
+        )
+        assertEquals(200.0, q.displayPrice!!, 0.001)
+        assertEquals(141.0, q.price, 0.001)
+        assertEquals(Signal.WAIT, q.signal)
     }
 
     @Test

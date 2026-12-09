@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.time.Instant
 import java.util.Locale
 
 object SignalNotifier {
@@ -31,19 +32,23 @@ object SignalNotifier {
     /** Fires a notification when a ticker newly breaks Support or Resistance. */
     @Synchronized
     fun check(c: Context, quotes: List<Quote>) {
+        // Breakout alerts are regular-session only. Extended-hours moves never
+        // change the stored regular-session signal state.
+        if (SessionClock.sessionAt(Instant.now()) != TradingSession.REGULAR) return
         val p = prefs(c)
         val e = p.edit()
         for (q in quotes) {
             val prevName = p.getString("sig_${q.symbol}", null)
             val prev = prevName?.let { runCatching { Signal.valueOf(it) }.getOrNull() }
-            if (shouldNotify(prev, q.signal) && enabled(c)) {
-                val text = if (q.signal == Signal.CALL)
+            val current = if (q.signalAvailable) q.signal else Signal.WAIT
+            if (q.signalAvailable && shouldNotify(prev, current) && enabled(c)) {
+                val text = if (current == Signal.CALL)
                     "${q.symbol} broke Resistance $${fmt(q.resistance)} – CALL signal"
                 else
                     "${q.symbol} broke Support $${fmt(q.support)} – PUT signal"
                 notify(c, q.symbol.hashCode() and 0x7fffffff, text)
             }
-            e.putString("sig_${q.symbol}", q.signal.name)
+            e.putString("sig_${q.symbol}", current.name)
         }
         e.apply()
     }

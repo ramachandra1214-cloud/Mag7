@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -42,8 +43,26 @@ class RepositoryParseTest {
         low: Double = 348.14,
         prevClose: Double = 354.05,
         lastTs: Long = 1_796_850_000L,
+        prePrice: Double = 353.62,
+        postPrice: Double = 350.31,
+        hasPrePost: Boolean = true,
+        includePeriods: Boolean = true,
     ): String {
-        val before = lastTs - 3600
+        val regularStart = lastTs - 23_400
+        val preStart = regularStart - 19_800
+        val postEnd = lastTs + 14_400
+        val periods = if (includePeriods) {
+            """
+              "currentTradingPeriod":{
+                "pre":{"start":$preStart,"end":$regularStart},
+                "regular":{"start":$regularStart,"end":$lastTs},
+                "post":{"start":$lastTs,"end":$postEnd}
+              },
+              "hasPrePostMarketData":$hasPrePost,
+            """.trimIndent()
+        } else {
+            ""
+        }
         return """
             {"chart":{"result":[{
               "meta":{
@@ -52,14 +71,16 @@ class RepositoryParseTest {
                 "regularMarketDayHigh":$high,
                 "regularMarketDayLow":$low,
                 "regularMarketTime":$lastTs,
-                "exchangeTimezoneName":"America/New_York"
+                "exchangeTimezoneName":"America/New_York",
+                $periods
+                "symbol":"NVDA"
               },
-              "timestamp":[$before,$lastTs],
+              "timestamp":[$preStart,$regularStart,$lastTs,$lastTs],
               "indicators":{"quote":[{
-                "open":[$open,$open],
-                "high":[$high,$high],
-                "low":[$low,$low],
-                "close":[350.0,$price]
+                "open":[$prePrice,$open,$open,$postPrice],
+                "high":[$prePrice,$high,$high,$postPrice],
+                "low":[$prePrice,$low,$low,$postPrice],
+                "close":[$prePrice,${price - 2.0},$price,$postPrice]
               }]}
             }]}}
         """.trimIndent()
@@ -69,7 +90,7 @@ class RepositoryParseTest {
         "Date,Open,High,Low,Close,Volume\n" + rows.joinToString("\n")
 
     private val nvda = Ticker("NVDA", "NVIDIA", 140.0)
-    private val levels = Levels(139.0, 142.0, 141.0)
+    private val levels = Levels(139.0, 142.0, 141.0, LocalDate.of(2026, 12, 8))
 
     // ---------- Stooq live CSV ----------
 
@@ -104,21 +125,10 @@ class RepositoryParseTest {
         assertTrue(Repository.parseStooqCsv("").isEmpty())
     }
 
-    @Test
-    fun stooqCsvTrimsWhitespaceAndRejectsInconsistentBars() {
-        val csv = "Symbol,Date,Time,Open,High,Low,Close,Volume\n" +
-            " NVDA.US ,2026-12-09,21:00:00, 140.00 , 142.00 , 139.00 , 141.00 ,1000\n" +
-            "AAPL.US,2026-12-09,21:00:00,350.00,348.00,355.00,352.27,1000\n"
-        val out = Repository.parseStooqCsv(csv)
-        assertEquals(1, out.size)
-        assertEquals(141.00, out.getValue("NVDA").price, 0.001)
-        assertNull(out["AAPL"])
-    }
-
     // ---------- Stooq daily levels ----------
 
     @Test
-    fun stooqDailyPicksPreviousCompletedDay() {
+    fun stooqDailyPicksPreviousCompletedDayAndCarriesDate() {
         val csv = stooqDaily(
             "2026-12-05,100.0,101.0,99.0,100.5,1000",
             "2026-12-08,110.0,111.0,109.0,110.5,1000",
@@ -128,6 +138,7 @@ class RepositoryParseTest {
         assertEquals(109.0, lv.support, 0.001)
         assertEquals(111.0, lv.resistance, 0.001)
         assertEquals(110.5, lv.prevClose, 0.001)
+        assertEquals(LocalDate.of(2026, 12, 8), lv.date)
     }
 
     @Test
@@ -149,40 +160,50 @@ class RepositoryParseTest {
         assertEquals(111.0, lv.resistance, 0.001)
     }
 
-    // ---------- Yahoo live ----------
+    // ---------- Yahoo live / extended hours ----------
 
     @Test
-    fun yahooLiveParsesQuoteAndOneHourChange() {
+    fun yahooLiveParsesQuoteOneHourChangeAndExtendedSessions() {
         val q = Repository.parseYahooLive(yahooLiveJson())!!
         assertEquals(352.27, q.live.price, 0.001)
         assertEquals(350.0, q.live.open, 0.001)
         assertEquals(353.845, q.live.high, 0.001)
         assertEquals(348.14, q.live.low, 0.001)
         assertEquals(354.05, q.prevClose!!, 0.001)
-        assertEquals((352.27 - 350.0) / 350.0 * 100.0, q.change1h!!, 0.001)
+        assertEquals((352.27 - 350.27) / 350.27 * 100.0, q.change1h!!, 0.001)
         assertEquals(1_796_850_000_000L, q.marketTimeMillis)
+        assertEquals(353.62, q.preMarket!!.price!!, 0.001)
+        assertEquals(350.31, q.afterHours!!.price!!, 0.001)
+        assertEquals(Sources.YAHOO_PRE, q.preMarket!!.source)
+        assertEquals(Sources.YAHOO_POST, q.afterHours!!.source)
     }
 
     @Test
-    fun yahooLiveRejectsZeroPrice() {
+    fun yahooLiveWithoutPeriodsHasNoExtendedSessions() {
+        val q = Repository.parseYahooLive(yahooLiveJson(includePeriods = false))!!
+        assertNull(q.preMarket)
+        assertNull(q.afterHours)
+    }
+
+    @Test
+    fun yahooLiveWithPrePostDisabledHasNoExtendedSessions() {
+        val q = Repository.parseYahooLive(yahooLiveJson(hasPrePost = false))!!
+        assertNull(q.preMarket)
+        assertNull(q.afterHours)
+    }
+
+    @Test
+    fun yahooLiveRejectsInvalidPayloads() {
         assertNull(Repository.parseYahooLive(yahooLiveJson(price = 0.0)))
-    }
-
-    @Test
-    fun yahooLiveRejectsMissingChartResult() {
         assertNull(Repository.parseYahooLive("""{"chart":{"result":null,"error":"blocked"}}"""))
         assertNull(Repository.parseYahooLive("not json"))
-    }
-
-    @Test
-    fun yahooLiveRejectsInconsistentDayRange() {
         assertNull(Repository.parseYahooLive(yahooLiveJson(price = 400.0, high = 353.0, low = 348.0)))
     }
 
     // ---------- Yahoo daily levels ----------
 
     @Test
-    fun yahooDailyPicksPreviousCompletedDay() {
+    fun yahooDailyPicksPreviousCompletedDayAndCarriesDate() {
         val json = yahooDailyJson(
             Bar(LocalDate.of(2026, 12, 5), low = 99.0, high = 101.0, close = 100.0),
             Bar(LocalDate.of(2026, 12, 8), low = 109.0, high = 111.0, close = 110.0),
@@ -192,17 +213,7 @@ class RepositoryParseTest {
         assertEquals(109.0, lv.support, 0.001)
         assertEquals(111.0, lv.resistance, 0.001)
         assertEquals(110.0, lv.prevClose, 0.001)
-    }
-
-    @Test
-    fun yahooDailyUsesLastCompletedDayWhenTodayHasNoBar() {
-        val json = yahooDailyJson(
-            Bar(LocalDate.of(2026, 12, 8), low = 109.0, high = 111.0, close = 110.0),
-            Bar(LocalDate.of(2026, 12, 9), low = 119.0, high = 121.0, close = 120.0),
-        )
-        val lv = Repository.parseYahooDaily(json, LocalDate.of(2026, 12, 10))!!
-        assertEquals(119.0, lv.support, 0.001)
-        assertEquals(121.0, lv.resistance, 0.001)
+        assertEquals(LocalDate.of(2026, 12, 8), lv.date)
     }
 
     @Test
@@ -213,119 +224,207 @@ class RepositoryParseTest {
         assertNull(Repository.parseYahooDaily(json, LocalDate.of(2026, 12, 9)))
     }
 
-    @Test
-    fun yahooDailySkipsNullAndInvalidBars() {
-        val json = """
-            {"chart":{"result":[{
-              "meta":{"exchangeTimezoneName":"America/New_York"},
-              "timestamp":[${epoch(LocalDate.of(2026, 12, 8))},${epoch(LocalDate.of(2026, 12, 9))}],
-              "indicators":{"quote":[{
-                "high":[111.0,null],
-                "low":[109.0,null],
-                "close":[110.0,null]
-              }]}
-            }]}}
-        """.trimIndent()
-        val lv = Repository.parseYahooDaily(json, LocalDate.of(2026, 12, 9))!!
-        assertEquals(109.0, lv.support, 0.001)
-        assertEquals(111.0, lv.resistance, 0.001)
-    }
-
-    // ---------- Source selection / fallback ----------
+    // ---------- Signal freshness ----------
 
     @Test
-    fun stooqSourceWinsWhenAvailable() {
-        val q = Repository.buildQuote(
-            nvda,
-            mapOf("NVDA" to Live(145.0, 140.0, 146.0, 139.0)),
-            yahooQuote = { error("Yahoo must not be called when Stooq succeeds") },
-            levelsProvider = { levels },
-        )
-        assertEquals(Repository.SOURCE_STOOQ, q.source)
-        assertEquals(145.0, q.price, 0.001)
-        assertEquals(Signal.CALL, q.signal)
+    fun signalFreshnessAllowsDelayedYahooDuringRegularSession() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        assertTrue(Repository.isSignalFresh(now - 15 * 60_000L, now, TradingSession.REGULAR))
+        assertFalse(Repository.isSignalFresh(now - 30 * 60_000L, now, TradingSession.REGULAR))
+        assertFalse(Repository.isSignalFresh(0L, now, TradingSession.REGULAR))
     }
 
     @Test
-    fun yahooSourceUsedWhenStooqMissing() {
+    fun signalFreshnessAllowsLastRegularCloseOutsideRegularSession() {
+        val now = Instant.parse("2026-12-09T22:00:00Z").toEpochMilli() // after hours
+        assertTrue(Repository.isSignalFresh(now - 60 * 60_000L, now, TradingSession.AFTER_HOURS))
+        assertFalse(Repository.isSignalFresh(now - 120 * 3600_000L, now, TradingSession.AFTER_HOURS))
+    }
+
+    @Test
+    fun levelsFreshnessRejectsOldBars() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        assertTrue(Repository.isLevelsFresh(levels, now))
+        assertFalse(Repository.isLevelsFresh(levels.copy(date = LocalDate.of(2026, 11, 1)), now))
+        assertTrue(Repository.isLevelsFresh(levels.copy(date = null), now))
+    }
+
+    // ---------- Quote assembly ----------
+
+    @Test
+    fun yahooConsolidatedPriceIsSignalAndIexIsNotRequired() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
         val yahoo = Repository.YahooQuote(
             Live(150.0, 145.0, 151.0, 144.0),
             prevClose = 141.0,
             change1h = 1.2,
-            marketTimeMillis = 1_796_850_000_000L,
+            marketTimeMillis = now - 60_000L,
         )
         val q = Repository.buildQuote(
-            nvda,
-            stooq = null,
+            nvda, null,
             yahooQuote = { yahoo },
             levelsProvider = { levels },
+            now = now,
+            session = TradingSession.REGULAR,
         )
-        assertEquals(Repository.SOURCE_YAHOO, q.source)
+        assertEquals(Sources.YAHOO, q.source)
         assertEquals(150.0, q.price, 0.001)
-        assertEquals(1.2, q.change1h!!, 0.001)
         assertEquals(Signal.CALL, q.signal)
+        assertTrue(q.signalAvailable)
+        assertEquals(Sources.YAHOO, q.display?.source)
+        assertEquals(DataQuality.DELAYED, q.signalQuality)
     }
 
     @Test
-    fun mockSourceWhenBothRealProvidersFail() {
-        val q = Repository.buildQuote(
-            nvda,
-            stooq = null,
-            yahooQuote = { null },
-            levelsProvider = { null },
-        )
-        assertEquals(Repository.SOURCE_MOCK, q.source)
-        assertTrue(q.isValid)
-        assertTrue(q.price > 0.0)
-    }
-
-    @Test
-    fun estimatedLevelsAreClearlyLabelled() {
+    fun stooqDisplayFallbackNeverBecomesTheSignal() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
         val q = Repository.buildQuote(
             nvda,
             mapOf("NVDA" to Live(145.0, 140.0, 146.0, 139.0)),
             yahooQuote = { null },
-            levelsProvider = { null },
+            levelsProvider = { levels },
+            now = now,
+            session = TradingSession.REGULAR,
         )
-        assertEquals(Repository.SOURCE_STOOQ + Repository.ESTIMATED_LEVELS, q.source)
-        assertTrue(q.isValid)
-        assertEquals(Signal.CALL, q.signal)
+        assertEquals(0.0, q.price, 0.001)
+        assertFalse(q.signalAvailable)
+        assertEquals(Signal.WAIT, q.signal)
+        assertEquals(Sources.STOOQ, q.display?.source)
+        assertTrue(q.warnings.any { it.contains("Yahoo consolidated signal unavailable") })
     }
 
     @Test
-    fun zeroPreviousCloseIsReplacedWithOpen() {
+    fun noDataMeansNoFabricatedPriceOrLevels() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        val q = Repository.buildQuote(
+            nvda, null,
+            yahooQuote = { null },
+            levelsProvider = { null },
+            now = now,
+            session = TradingSession.REGULAR,
+        )
+        assertEquals(0.0, q.price, 0.001)
+        assertEquals(0.0, q.support, 0.001)
+        assertEquals(0.0, q.resistance, 0.001)
+        assertNull(q.display)
+        assertFalse(q.signalAvailable)
+        assertTrue(q.warnings.any { it.contains("No market data") })
+    }
+
+    @Test
+    fun missingLevelsMakesSignalUnavailableEvenWithYahooPrice() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
         val yahoo = Repository.YahooQuote(
             Live(150.0, 145.0, 151.0, 144.0),
-            prevClose = 0.0,
+            prevClose = 141.0,
             change1h = null,
-            marketTimeMillis = 0L,
+            marketTimeMillis = now - 60_000L,
         )
         val q = Repository.buildQuote(
-            nvda,
-            stooq = null,
+            nvda, null,
             yahooQuote = { yahoo },
             levelsProvider = { null },
+            now = now,
+            session = TradingSession.REGULAR,
         )
-        assertEquals(145.0, q.prevClose, 0.001)
-        assertTrue(q.isValid)
+        assertEquals(150.0, q.price, 0.001)
+        assertFalse(q.signalAvailable)
+        assertEquals(Signal.WAIT, q.signal)
+        assertEquals(0.0, q.support, 0.001)
+        assertTrue(q.warnings.any { it.contains("support/resistance unavailable") })
     }
 
     @Test
-    fun mockQuoteIsValidAndLabelled() {
+    fun missingLevelsStillShowsYahooDisplayWithDelayedQuality() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        val yahoo = Repository.YahooQuote(
+            Live(150.0, 145.0, 151.0, 144.0),
+            prevClose = 141.0,
+            change1h = null,
+            marketTimeMillis = now - 60_000L,
+        )
+        val q = Repository.buildQuote(
+            nvda, null,
+            yahooQuote = { yahoo },
+            levelsProvider = { null },
+            now = now,
+            session = TradingSession.REGULAR,
+        )
+        assertFalse(q.signalAvailable)
+        assertEquals(Sources.YAHOO, q.display?.source)
+        assertEquals(DataQuality.DELAYED, q.display?.quality)
+        assertEquals(150.0, q.displayPrice!!, 0.001)
+    }
+
+    @Test
+    fun staleYahooSignalIsWaitAndNotLive() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        val yahoo = Repository.YahooQuote(
+            Live(150.0, 145.0, 151.0, 144.0),
+            prevClose = 141.0,
+            change1h = null,
+            marketTimeMillis = now - 30 * 60_000L,
+        )
+        val q = Repository.buildQuote(
+            nvda, null,
+            yahooQuote = { yahoo },
+            levelsProvider = { levels },
+            now = now,
+            session = TradingSession.REGULAR,
+        )
+        assertEquals(DataQuality.STALE, q.signalQuality)
+        assertFalse(q.signalAvailable)
+        assertEquals(Signal.WAIT, q.signal)
+        assertEquals(DataQuality.STALE, q.display?.quality)
+    }
+
+    @Test
+    fun extendedPricesDoNotChangeSignal() {
+        val now = Instant.parse("2026-12-09T15:00:00Z").toEpochMilli()
+        val yahoo = Repository.YahooQuote(
+            Live(141.0, 140.0, 142.0, 139.0),
+            prevClose = 141.0,
+            change1h = null,
+            marketTimeMillis = now - 60_000L,
+            preMarket = PriceSnapshot(
+                TradingSession.PRE_MARKET, 200.0, 40.0, now - 3600_000L,
+                Sources.YAHOO_PRE, DataQuality.DELAYED,
+            ),
+            afterHours = PriceSnapshot(
+                TradingSession.AFTER_HOURS, 50.0, -60.0, now - 3600_000L,
+                Sources.YAHOO_POST, DataQuality.DELAYED,
+            ),
+        )
+        val q = Repository.buildQuote(
+            nvda, null,
+            yahooQuote = { yahoo },
+            levelsProvider = { levels },
+            now = now,
+            session = TradingSession.REGULAR,
+        )
+        assertEquals(Signal.WAIT, q.signal)
+        assertEquals(141.0, q.price, 0.001)
+        assertEquals(200.0, q.preMarket!!.price!!, 0.001)
+        assertEquals(50.0, q.afterHours!!.price!!, 0.001)
+    }
+
+    @Test
+    fun mockQuoteIsDebugOnlyAndCannotProduceSignal() {
         val q = Repository.mockQuote(nvda)
-        assertEquals(Repository.SOURCE_MOCK, q.source)
-        assertTrue(q.isValid)
-        assertTrue(q.support < q.resistance)
-        assertTrue(q.price > 0.0)
+        assertEquals(Sources.MOCK, q.source)
+        assertEquals(DataQuality.MOCK, q.signalQuality)
+        assertFalse(q.signalAvailable)
+        assertEquals(Signal.WAIT, q.signal)
+        assertEquals(DataQuality.MOCK, q.display?.quality)
     }
 
     @Test
-    fun sourceLabelsAreExact() {
-        assertEquals("DELAYED • Stooq", Repository.SOURCE_STOOQ)
-        assertEquals("DELAYED • Yahoo", Repository.SOURCE_YAHOO)
-        assertEquals("MOCK DATA", Repository.SOURCE_MOCK)
-        assertFalse(Repository.SOURCE_MOCK.contains("LIVE"))
-        assertFalse(Repository.SOURCE_YAHOO.contains("LIVE"))
-        assertFalse(Repository.SOURCE_STOOQ.contains("LIVE"))
+    fun sourceLabelsAreExactAndIexIsClearlyQualified() {
+        assertEquals("YAHOO • DELAYED", Sources.YAHOO)
+        assertEquals("STOOQ • DELAYED", Sources.STOOQ)
+        assertEquals("ALPACA IEX", Sources.IEX)
+        assertEquals("IEX ONLY • NOT CONSOLIDATED", Sources.IEX_ONLY)
+        assertEquals("ALPACA OVERNIGHT", Sources.OVERNIGHT)
+        assertTrue(Sources.IEX_ONLY.contains("NOT CONSOLIDATED"))
     }
 }

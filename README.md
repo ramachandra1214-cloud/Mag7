@@ -7,25 +7,35 @@ trading recommendations.**
 
 - App name: Mag 7 Pulse
 - Package: `com.mag7pulse.tracker`
-- Language: Kotlin, Jetpack Compose + Material 3, MVVM + Repository, StateFlow, Coroutines, WorkManager
+- Version: **1.1** (versionCode 2)
+- Language: Kotlin, Jetpack Compose + Material 3, MVVM, StateFlow, Coroutines,
+  WorkManager, OkHttp WebSocket
 - minSdk 26, targetSdk 34, compileSdk 34
-- Version 1.0 (versionCode 1)
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
 
-## Build status
+## What is new in 1.1
 
-Verified on 2026-12-09 with JDK 21, Gradle 8.7, Android Gradle Plugin 8.5.2,
-Kotlin 1.9.24, Android SDK platform 34 and build-tools 34.0.0.
-
-- `./gradlew testDebugUnitTest` — **42 offline unit tests, 0 failures**.
-- `./gradlew assembleDebug` — **BUILD SUCCESSFUL**, debug APK produced.
-- Opt-in live provider test — **all eight tickers returned real Yahoo data**
-  (see `TEST_RESULTS.md`).
-- APK package verified as `com.mag7pulse.tracker`, version 1.0 (1), debug-signed.
-- No physical Android device was attached, so installation on hardware was
-  **not** tested. The APK was inspected with `aapt` and `apksigner`.
-
-See `BUILD_REPORT.md` and `TEST_RESULTS.md` for the complete evidence.
+- **Alpaca Basic free IEX WebSocket** is the primary streaming display source.
+  It is optional: the app still runs with Yahoo/Stooq when no Alpaca keys are
+  configured.
+- Every IEX price is labelled **`IEX ONLY • NOT CONSOLIDATED`**. IEX is a single
+  venue, not the full-market consolidated tape.
+- **Yahoo Finance is the only signal source.** The signal uses a valid,
+  sufficiently fresh Yahoo consolidated regular-session price. IEX streaming
+  prices never silently replace the signal.
+- Pre-market, after-hours and overnight prices are supported **only when a
+  provider returns a valid timestamped value**. Missing data shows
+  `NOT AVAILABLE`; no price is fabricated.
+- **Automatic MOCK DATA and estimated support/resistance were removed** from
+  the production path. A mock generator remains only in isolated tests.
+- The bottom **manual Refresh** button was added, with a spinner, last-success
+  time, errors and data notes.
+- 30-second REST fallback remains alongside WebSocket updates.
+- WorkManager remains a **15-minute REST background check**. Background
+  real-time updates are not promised.
+- Alpaca credentials can be configured at runtime in the optional Keys dialog.
+  They are stored with Android Keystore-backed AES-GCM encryption and are
+  never placed in source, BuildConfig, the APK, logs, or Git.
 
 ## Tickers — only these eight
 
@@ -39,162 +49,177 @@ Support = previous completed trading day's Low.
 Resistance = previous completed trading day's High.
 Today's changing high/low are never used as yesterday's levels.
 
-- Current price > Resistance = **CALL** (▲, green)
-- Current price < Support = **PUT** (▼, red)
+- Current **Yahoo consolidated regular-session price** > Resistance = **CALL** (▲, green)
+- Current **Yahoo consolidated regular-session price** < Support = **PUT** (▼, red)
 - Otherwise = **WAIT** (●, yellow)
 
-The table shows the percentage distance to support or resistance below the
-price. A price rise flashes green briefly, a fall flashes red briefly.
-Invalid, zero or non-finite prices never produce CALL or PUT — they show WAIT.
+If the Yahoo signal price or the previous-day support/resistance levels are
+unavailable or stale, the app shows:
 
-Tap a ticker for its detail screen: large price, signal badge, a chart with
-support / resistance / current-price lines, Day High, Day Low, Open,
-Previous Close, 1-hour % change (only when reliable hourly data is
-available, otherwise "—") and Day % change.
-
-## Data sources and fallback
-
-No API key is needed. Sources are tried in this order, per ticker:
-
-1. **Stooq CSV** — `https://stooq.com/q/l/?s=aapl.us,msft.us,…&f=sd2t2ohlcv&h&e=csv`
-   (live prices) and Stooq daily CSV for previous-day levels.
-2. **Yahoo Finance chart API** — `https://query1.finance.yahoo.com/v8/finance/chart/<SYM>?interval=1m&range=1d`
-   (live prices, 1-hour change) and `interval=1d&range=5d` for previous-day levels.
-3. **Mock data** — a simulated random-walk price, only if both real sources
-   fail for that ticker.
-
-Each ticker carries its own source label. The table footer groups the eight
-tickers by source, and each detail screen shows the full label. Free
-Stooq/Yahoo data is **delayed, not real-time** — the app labels it
-`DELAYED • Stooq` / `DELAYED • Yahoo` and never calls it live. Mock data is
-labelled `MOCK DATA`. Mock and real data are never mixed for one ticker.
-A price is never left blank because an API failed: the mock fallback fills
-it, clearly labelled.
-
-Requests use 8-second connect/read timeouts, run off the main thread
-(Dispatchers.IO), and are validated: non-positive, non-finite or
-inconsistent prices are discarded and fall through to the next source.
-If live prices are available but previous-day levels are not, the source is
-marked `(est. levels)`.
-
-### Provider verification
-
-- **Yahoo Finance:** verified live from the build environment on 2026-12-09.
-  All eight tickers returned valid quotes and previous-day levels.
-- **Stooq:** the CSV endpoints returned HTTP 404 or a JavaScript bot
-  challenge from the build network. The app handles this as designed and
-  falls through to Yahoo. Stooq CSV parsing and previous-day selection are
-  covered by unit tests with fixtures.
-- **Mock fallback:** covered by unit tests that force both real providers to
-  fail and assert a valid, clearly labelled `MOCK DATA` quote.
-
-## Automatic updates
-
-- While the app is open: prices refresh automatically every 30 seconds
-  (cancellation-safe coroutine loop in `MainViewModel`). No refresh button
-  is needed. The footer shows the last update time.
-- Background: WorkManager periodic work, 15 minutes — Android's minimum
-  periodic interval — with a network-connected constraint. WorkManager does
-  **not** guarantee 30-second background updates, and the app does not claim
-  it does. No permanent foreground service is used.
-
-## Notifications
-
-Toggle "Alerts" in the top bar (default on). When enabled, a notification
-is sent when a ticker **newly** crosses above resistance or below support,
-e.g. `NVDA broke Resistance $142.50 – CALL signal`. The previous signal
-for each ticker is stored in SharedPreferences, so the same breakout is not
-notified twice; a new notification needs a genuine signal change into CALL
-or PUT. Tapping the notification opens the app.
-
-On Android 13+ the app requests `POST_NOTIFICATIONS` at launch. If you
-deny it, the app keeps working normally, just without notifications.
-
-## Open in Android Studio
-
-1. Open Android Studio (Hedgehog or newer, JDK 17 or newer).
-2. File > Open > select this folder.
-3. Let Gradle sync (Gradle 8.7, Android Gradle Plugin 8.5.2, Kotlin 1.9.24).
-   The Gradle wrapper (`gradlew`) downloads Gradle 8.7 on first use.
-4. Run on a phone/emulator, or Build > Build APK(s).
-
-On a fresh machine, create `local.properties` with your SDK path:
-
-```properties
-sdk.dir=/path/to/Android/Sdk
+```text
+WAIT — SIGNAL DATA UNAVAILABLE
 ```
 
-## Build the APK (command line)
+IEX streaming prices are display-only. Extended-hours prices never enter the
+signal calculation. The signal uses a Yahoo timestamp within 20 minutes during
+the regular session; outside the regular session, the last regular close is
+accepted for up to four days and is labelled as delayed.
+
+## Data sources and labels
+
+### 1. Alpaca Basic free — primary streaming display
+
+- Feed: `wss://stream.data.alpaca.markets/v2/iex` for pre-market, regular and
+  after-hours.
+- Overnight feed: `wss://stream.data.alpaca.markets/v1beta1/overnight`.
+- The free plan provides **real-time IEX trades/quotes**, not full-market SIP.
+- The free plan normally allows one data stream connection and 30 symbols. The
+  app uses eight symbols and switches one connection between the IEX and
+  overnight feeds at session boundaries.
+- Free overnight data is **indicative quotes and 15-minute delayed trades**.
+  The UI labels it `INDICATIVE` or `DELAYED` with a 15-minute note, never plain `LIVE`.
+- Free Alpaca REST data is normally **15 minutes delayed**. If the WebSocket is
+  disconnected, manual refresh uses available REST fallbacks and labels them
+  delayed; it does not pretend to be real-time.
+
+### 2. Yahoo Finance — consolidated signal and extended-hours fallback
+
+- Yahoo chart API provides the consolidated regular-session signal price and
+  previous-day daily levels.
+- Pre-market and after-hours bars are read from the Yahoo chart response with
+  `includePrePost=true`.
+- Yahoo is labelled `YAHOO • DELAYED` / `YAHOO • PRE-MARKET` /
+  `YAHOO • AFTER-HOURS`.
+- Yahoo is an unofficial, free, personal-use source with no SLA. It may be
+  rate-limited or blocked.
+
+### 3. Stooq — regular-session display/history fallback
+
+- Stooq CSV is used only for regular-session display and previous-day levels
+  when Yahoo is unavailable.
+- Stooq is labelled `STOOQ • DELAYED`.
+- Stooq does not provide pre-market, after-hours or overnight prices.
+- Stooq may return bot-verification pages or HTTP errors from some networks.
+
+### Labels you will see
+
+| Label | Meaning |
+|---|---|
+| `ALPACA IEX` | Real-time IEX WebSocket display price |
+| `IEX ONLY • NOT CONSOLIDATED` | Mandatory qualifier on every IEX price |
+| `ALPACA OVERNIGHT` | Free Alpaca overnight feed |
+| `INDICATIVE` | Overnight quote midpoint, not a trade |
+| `DELAYED` | Free Alpaca REST or overnight trade; the note says 15-minute delayed where applicable |
+| `YAHOO • DELAYED` | Consolidated Yahoo regular price |
+| `STOOQ • DELAYED` | Stooq regular-session fallback |
+| `STALE` | Timestamp older than the session threshold |
+| `NOT AVAILABLE` | No valid timestamped value; no substitution |
+| `NO DATA` | All sources failed; no fabricated replacement |
+
+## Sessions
+
+The app recognises pre-market (04:00–09:30 ET), regular (09:30–16:00 ET),
+after-hours (16:00–20:00 ET), overnight (20:00–04:00 ET, Sunday–Thursday
+nights) and closed periods. Daylight-saving changes are handled with
+`America/New_York`.
+
+Coverage is best-effort because the free providers do not guarantee every
+session for every ticker:
+
+- IEX pre-market/after-hours coverage is limited and can be sparse.
+- IEX after-hours coverage does not reliably extend to 20:00 ET.
+- Free Alpaca overnight is indicative/delayed, not real-time consolidated.
+- If no valid value exists, the session line says `NOT AVAILABLE`.
+- The app never copies a regular price into an extended session.
+
+## Alpaca keys (optional)
+
+No Alpaca account was created by this project and no credentials are included.
+To use IEX streaming later:
+
+1. Create a free Alpaca paper account if eligible.
+2. Generate an API key ID and secret in the Alpaca dashboard.
+3. Open the app, tap **Keys**, enter them, and save.
+4. The keys are encrypted with an Android Keystore AES-GCM key in app-private
+   storage. `android:allowBackup="false"` is set.
+5. Use **Clear** to delete them.
+
+Without keys, the app displays `ALPACA KEYS NOT CONFIGURED • YAHOO/STOOQ
+FALLBACK` and continues with Yahoo/Stooq. There is no paid hosting, no backend
+and no subscription in this build.
+
+## Refresh and notifications
+
+- WebSocket updates arrive while the app is open.
+- A 30-second REST fallback refreshes missing symbols and daily levels.
+- The bottom **Refresh** button performs an immediate refresh.
+- Manual and automatic refreshes share one mutex; a second refresh is ignored
+  while one is running.
+- The bar shows last successful refresh, connection state, errors and warnings.
+- WorkManager performs a 15-minute REST-only background check. It cannot provide
+  real-time background updates.
+- Notifications are regular-session only and best-effort. They are suppressed
+  for stale, mock, unavailable and extended-hours data. Duplicate prevention
+  uses one notification ID per ticker and only notifies on a new CALL/PUT
+  transition.
+
+## Build and test
 
 ```bash
-export JAVA_HOME=/path/to/jdk-21
-export ANDROID_HOME=/path/to/Android/Sdk
-export ANDROID_SDK_ROOT=$ANDROID_HOME
-./gradlew testDebugUnitTest assembleDebug --no-daemon
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export ANDROID_HOME=/opt/android-sdk
+export ANDROID_SDK_ROOT=/opt/android-sdk
+export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+
+./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+./gradlew :app:assembleDebug --no-daemon --console=plain
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`
-
-The checked-in GitHub Actions workflow (`.github/workflows/build.yml`) also
-runs the unit tests and uploads the debug APK as the
-`mag7-pulse-debug-apk` artifact.
-
-## Install on a phone
-
-1. Copy `app-debug.apk` to the phone (or download it there).
-2. Tap it. If asked, allow "Install unknown apps" for your browser/Files app.
-3. Open "Mag 7 Pulse" and allow notifications if you want breakout alerts.
-
-The debug APK is signed with the standard Android debug key. It is for
-testing and sideloading, not for Play Store distribution.
-
-## Required permissions
-
-- `INTERNET` — fetch market data.
-- `POST_NOTIFICATIONS` (Android 13+) — breakout alerts only; optional.
-
-WorkManager also contributes its normal `WAKE_LOCK`, `ACCESS_NETWORK_STATE`,
-`RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` permissions.
-
-## Tests
+The opt-in live Yahoo/Stooq test is skipped by default:
 
 ```bash
-./gradlew testDebugUnitTest
+MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
 ```
 
-42 offline unit tests cover:
+Alpaca streaming is tested with OkHttp `MockWebServer` (authentication,
+subscription, all eight symbols, trade/quote parsing, auth failure and
+reconnection). No live Alpaca connection was made because no account or keys
+were created for this task.
 
-- CALL / PUT / WAIT, including exactly-at-level and just-inside/just-outside
-  boundaries.
-- Invalid, zero, NaN and infinite prices never producing CALL or PUT.
-- Distance text, day change with zero/NaN previous close, the eight-ticker list.
-- Stooq live CSV parsing, whitespace handling and invalid-row skipping.
-- Stooq daily previous-completed-day selection, including today-only and
-  invalid-row cases.
-- Yahoo live chart parsing, 1-hour change, zero price and malformed JSON.
-- Yahoo daily previous-completed-day selection in the exchange timezone.
-- Source selection: Stooq first, Yahoo second, mock last; exact source labels
-  and estimated-level labels.
-- Notification duplicate prevention (first sight = no notification, same
-  signal = no repeat, WAIT = none).
-- Price/percent formatting and signal colors.
+## APK
 
-An opt-in network test checks the real providers:
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+- Package: `com.mag7pulse.tracker`
+- Version: 1.1 (versionCode 2)
+- Debug-signed with the standard Android debug key
+- APK Signature Scheme v2 verified
+- No API keys or secrets embedded
+
+Install on a connected Android device with:
 
 ```bash
-MAG7_LIVE_TEST=1 ./gradlew testDebugUnitTest --tests '*LiveProviderIntegrationTest'
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Known limitations
+Or copy the APK to the phone and allow installation from the file manager.
+No physical Android device was attached to the build environment, so
+installation on hardware was **not** tested. The APK was inspected with
+`aapt` and `apksigner`.
 
-- Free Stooq/Yahoo data is delayed and can be unavailable, slow, or
-  rate-limited. Stooq returned HTTP 404 or a JavaScript challenge from the
-  build network, so the app used Yahoo there.
-- Yahoo's free chart endpoint is undocumented and can change or block
-  requests; the app falls back rather than failing.
-- 1-hour change is shown only when reliable hourly bars are available.
-- Background checks run at most every 15 minutes (WorkManager minimum),
-  not every 30 seconds.
-- Signals are a mechanical breakout rule from the previous day's range, not
-  advice. Prices can move through support/resistance and reverse.
-- No launcher icon resource is bundled; the system default icon is used.
+## Limitations of the $0 configuration
+
+- IEX-only data is not full-market consolidated data.
+- Free Alpaca REST is delayed; only the IEX WebSocket is real-time.
+- Free Alpaca overnight data is indicative/15-minute delayed.
+- Yahoo and Stooq are unofficial/delayed and may be unavailable.
+- Extended-hours coverage is best-effort; `NOT AVAILABLE` is a valid result.
+- Background real-time streaming and guaranteed timely alerts are not
+  possible with this free configuration.
+- This is a personal, non-commercial build. Provider terms may require a
+  commercial/display licence if the APK is distributed to other people.
+
+See `TEST_RESULTS.md` and `BUILD_REPORT.md` for verification evidence.
