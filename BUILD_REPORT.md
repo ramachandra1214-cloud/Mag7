@@ -21,8 +21,8 @@ app/build/outputs/apk/debug/app-debug.apk
 | minSdk | 26 |
 | targetSdk | 34 |
 | compileSdk | 34 |
-| APK size | 9,101,033 bytes (8.68 MiB) |
-| SHA-256 | `3cfb2a1be356659d283d0a816b455a95525a32062a8d1102aadb2bf612182fd6` |
+| APK size | 9,101,072 bytes (8.68 MiB) |
+| SHA-256 | `0dcc9126a6e92fb536b6de08e99fa2b0e96cba8d5f460f860d01cca62b8dbfba` |
 | Signature | APK Signature Scheme v2, Android Debug key |
 | Launch activity | `com.mag7pulse.tracker.MainActivity` |
 | App label | Mag 7 Pulse |

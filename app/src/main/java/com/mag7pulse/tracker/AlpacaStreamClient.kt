@@ -104,7 +104,10 @@ class AlpacaStreamClient(
     fun switchFeed(newFeed: AlpacaFeed) {
         if (feed == newFeed && socket != null && active) return
         feed = newFeed
-        if (!active || credentials == null) return
+        if (credentials == null) return
+        // A feed-specific failure (for example, no overnight entitlement) must
+        // not permanently disable the normal IEX feed at the next session.
+        active = true
         attempt = 0
         reconnectJob?.cancel()
         generation++
