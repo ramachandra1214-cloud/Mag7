@@ -158,8 +158,6 @@ Project ZIP:
 | Property | Value |
 |---|---|
 | File | `Mag7Pulse-Android-Project.zip` |
-| Size | 75,701 bytes |
-| SHA-256 | `4c6d1cc653fbb3cc2eda0fb5872c4817621b93c5e4cb8c257e450510de782197` |
 | Contents | Complete Android Studio project, Gradle wrapper, tests and docs |
 | Excludes | `.git`, `.gradle`, `build/`, `local.properties`, original ZIP/PDF |
 
