@@ -38,8 +38,9 @@ data class Quote(
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean
-        get() = price > 0.0 && support > 0.0 && resistance > 0.0 &&
-            support < resistance && prevClose > 0.0
+        get() = price.isFinite() && support.isFinite() && resistance.isFinite() &&
+            prevClose.isFinite() && price > 0.0 && support > 0.0 &&
+            resistance > 0.0 && support < resistance && prevClose > 0.0
 
     /**
      * Exact signal rule (previous completed trading day):
@@ -56,7 +57,9 @@ data class Quote(
         }
 
     val dayChangePct: Double
-        get() = if (prevClose > 0.0) (price - prevClose) / prevClose * 100 else 0.0
+        get() = if (price.isFinite() && prevClose.isFinite() && prevClose > 0.0) {
+            (price - prevClose) / prevClose * 100
+        } else 0.0
 
     val distanceText: String
         get() {

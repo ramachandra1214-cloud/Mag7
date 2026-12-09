@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 val Green = Color(0xFF00E676)
@@ -33,8 +36,10 @@ val Grey = Color(0xFF9E9E9E)
 
 fun f2(v: Double) = String.format(Locale.US, "%,.2f", v)
 fun pct(v: Double) = String.format(Locale.US, "%+.2f%%", v)
+fun clock(ms: Long) = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ms))
 
 fun sigColor(s: Signal) = when (s) { Signal.CALL -> Green; Signal.PUT -> Red; Signal.WAIT -> Yellow }
+fun sourceColor(s: String) = if (s.startsWith("MOCK")) Yellow else Grey
 
 @Composable
 fun Mag7Theme(content: @Composable () -> Unit) {
@@ -50,8 +55,9 @@ fun Mag7Theme(content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(vm: MainViewModel) {
-    val quotes by vm.quotes.collectAsState()
-    val notif by vm.notif.collectAsState()
+    val quotes by vm.quotes.collectAsStateWithLifecycle()
+    val notif by vm.notif.collectAsStateWithLifecycle()
+    val lastUpdated by vm.lastUpdated.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
     BackHandler(selected != null) { selected = null }
     val sel = quotes.firstOrNull { it.symbol == selected }
@@ -75,14 +81,14 @@ fun App(vm: MainViewModel) {
                     Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
                 ) { CircularProgressIndicator(color = Green); Spacer(Modifier.height(12.dp)); Text("Loading market data…", color = Grey) }
                 sel != null -> DetailScreen(sel) { selected = null }
-                else -> TableScreen(quotes) { selected = it }
+                else -> TableScreen(quotes, lastUpdated) { selected = it }
             }
         }
     }
 }
 
 @Composable
-fun TableScreen(quotes: List<Quote>, onClick: (String) -> Unit) {
+fun TableScreen(quotes: List<Quote>, lastUpdated: Long, onClick: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text("Ticker", Modifier.weight(.27f), color = Grey, fontSize = 11.sp)
@@ -97,10 +103,14 @@ fun TableScreen(quotes: List<Quote>, onClick: (String) -> Unit) {
                 HorizontalDivider(color = Color(0xFF222222))
             }
         }
-        // Sources are per-ticker (see each detail screen); the footer lists
-        // every distinct source actually in use, so mock and real are never mixed silently.
+        // Group by source and list the tickers using it, so mock and real
+        // data are never mixed silently and every ticker's source is visible.
+        val sources = quotes.groupBy { it.source }.entries.joinToString(" • ") { (src, qs) ->
+            "$src: ${qs.joinToString(", ") { it.symbol }}"
+        }
+        val updated = if (lastUpdated > 0L) " • updated ${clock(lastUpdated)}" else ""
         Text(
-            "Sources: ${quotes.map { it.source }.distinct().joinToString(" • ")} — data delayed, not real-time • auto-refresh 30s",
+            "Sources: $sources — data delayed, not real-time$updated • auto-refresh 30s",
             color = Grey, fontSize = 10.sp, modifier = Modifier.padding(10.dp),
         )
     }
@@ -157,7 +167,7 @@ fun SignalBadge(s: Signal, big: Boolean = false) {
 
 @Composable
 fun DetailScreen(q: Quote, onBack: () -> Unit) {
-    val hist = remember(q.price) { Repository.historyOf(q.symbol) }
+    val hist = remember(q.price, q.fetchedAtMillis) { Repository.historyOf(q.symbol) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TextButton(onClick = onBack) { Text("← Back", color = Green) }
         Text("${q.symbol} • ${q.name}", color = Grey)
@@ -171,7 +181,8 @@ fun DetailScreen(q: Quote, onBack: () -> Unit) {
 
         Canvas(Modifier.fillMaxWidth().height(200.dp).background(Color(0xFF0D0D0D))) {
             val ys = hist.map { it.second } + listOf(q.support, q.resistance, q.price)
-            val lo = ys.min(); val hi = ys.max()
+            val lo = ys.minOrNull() ?: 0.0
+            val hi = ys.maxOrNull() ?: 0.0
             val pad = (hi - lo) * 0.12 + 1e-6
             fun y(v: Double): Float = (size.height * (1 - (v - (lo - pad)) / ((hi + pad) - (lo - pad)))).toFloat()
             val dash = PathEffect.dashPathEffect(floatArrayOf(16f, 10f))
