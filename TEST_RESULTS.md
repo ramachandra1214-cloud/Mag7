@@ -36,7 +36,7 @@ suite is deterministic and does not require network access.
 | Stooq live endpoint | Attempted from the build host; returned HTTP 404. The app falls through to Yahoo. Parser/fallback path is unit-tested. |
 | Yahoo live provider | `LiveProviderIntegrationTest.liveFetchCoversAllEightTickersWithAnalysis` ran with `MAG7_LIVE_TEST=1`: 8/8 tickers returned real Yahoo prices and completed daily levels. |
 | Mock fallback | `QuoteRetentionTest` plus emulator screenshots show `MOCK DATA FALLBACK`, WAIT-only signals and no fabricated CALL/PUT. |
-| Accurate quality labels | `QuoteRetentionTest.retainedMockQuoteKeepsMockLabel`, `QuoteRetentionTest.mockFallbackIsUsedWhenBothProvidersFail`, `HomePresentationTest` |
+| Accurate quality labels | `QuoteRetentionTest.mockFallbackIsUsedOnlyWhenNoLastValidQuoteExists`, `QuoteRetentionTest.mockFallbackIsClearlyLabelledAndNeverSignals`, `HomePresentationTest` |
 | 30-second foreground refresh | `RefreshControllerTest.autoRefreshRunsEveryThirtySecondsAndTracksActive` |
 | WorkManager background check | `PollWorker` scheduled as unique 15-minute periodic work with a network constraint in `MainActivity` |
 | Notification permission | `POST_NOTIFICATIONS` requested on Android 13+ in `MainActivity`; manifest contains the permission |
