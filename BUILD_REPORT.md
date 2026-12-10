@@ -21,8 +21,8 @@ APK:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
-8,658,730 bytes
-SHA-256 ea03b52a78d6c06f425775d8c66f34016cf026cdd0266ef9e53842a3af499a80
+8,855,024 bytes
+SHA-256 34d8518c98e2bd487d05b8fc0d5e0a18d80caa72cf78819e769ba5093709fc88
 ```
 
 `aapt dump badging`:
