@@ -9,6 +9,7 @@ performed because no Android device was attached.
 - Baseline branch: `v1.5-consolidated`
 - Baseline commit: `fa6c65c9c984f2f4ebc2dde916296c087d727f8c`
 - Implementation branch: `v1.6-yahoo-intraday-branding`
+- Implementation commit: `1aacda4` (`Release Mag Pulse 1.6 with Yahoo intraday and signal history`)
 - Version: `1.6`, versionCode `7`
 - Package: `com.mag7pulse.tracker`
 - User-facing name: **Mag Pulse**
