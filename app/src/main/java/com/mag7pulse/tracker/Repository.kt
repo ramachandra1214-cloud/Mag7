@@ -116,10 +116,169 @@ object Repository {
         return Levels(last.low, last.high, last.close, date)
     }
 
-    private fun fetchYahooChart(symbol: String): YahooChart? {
-        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$symbol" +
-            "?interval=1m&range=1d&includePrePost=true"
-        return YahooChartParser.parseChart(httpText(url), System.currentTimeMillis())
+    private fun fetchYahooChart(symbol: String): YahooChart {
+        val path = "/v8/finance/chart/$symbol?interval=1m&range=1d&includePrePost=true"
+        val json = yahooText(path)
+        return YahooChartParser.parseChart(json, System.currentTimeMillis())
+            ?: error("Yahoo chart response could not be parsed")
+    }
+
+    private fun fetchStooq(): Map<String, Live>? {
+        val symbols = TICKERS.joinToString(",") { "${it.providerSymbol.lowercase()}.us" }
+        val url = "https://stooq.com/q/l/?s=$symbols&f=sd2t2ohlcv&h&e=csv"
+        return try {
+            parseStooqCsv(httpText(url, timeoutMs = 4_000)).takeIf { it.isNotEmpty() }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            ProcessLogger.log(LogCategory.PROVIDER, "Stooq batch failed: ${e.message}")
+            null
+        }
+    }
+
+    internal fun fetchErrorCategory(error: Throwable): String = when {
+        error is java.net.SocketTimeoutException -> "TIMEOUT"
+        error is java.net.UnknownHostException || error is java.net.ConnectException -> "NETWORK"
+        error.message?.startsWith("HTTP ") == true -> "HTTP"
+        error.message?.contains("parse", ignoreCase = true) == true -> "PARSER"
+        else -> "FETCH"
+    }
+
+    internal fun retainLastKnown(
+        previous: Quote?,
+        incoming: Quote,
+        now: Long,
+        failure: String?,
+        fallback: Quote? = null,
+    ): Quote {
+        if (incoming.displayPrice != null) {
+            return incoming.copy(
+                refreshAttempted = true,
+                refreshError = null,
+                lastRefreshFailedMillis = null,
+                lastRefreshSuccessMillis = now,
+            )
+        }
+        val error = failure ?: incoming.refreshError ?: "Latest refresh failed"
+        if (previous?.displayPrice != null) {
+            val session = SessionClock.sessionAt(Instant.ofEpochMilli(now))
+            val freshness = FreshnessPolicy.DEFAULT.assess(
+                session = session,
+                providerTimestampMillis = previous.displayTimestampMillis,
+                nowMillis = now,
+                providerDelayed = true,
+                source = previous.displaySource,
+            )
+            val stale = freshness.state == FreshnessState.STALE ||
+                freshness.state == FreshnessState.UNAVAILABLE
+            val analysis = if (stale) {
+                MarketAnalysisEngine.waitAnalysis(
+                    AnalysisInput(
+                        symbol = previous.symbol,
+                        nowMillis = now,
+                        regularPrice = previous.price,
+                        previousClose = previous.prevClose.takeIf { it > 0.0 },
+                        previousDayHigh = previous.resistance.takeIf { it > 0.0 },
+                        previousDayLow = previous.support.takeIf { it > 0.0 },
+                        daily = null,
+                        hourly = null,
+                        m15 = null,
+                        m5 = null,
+                        regularTimestampMillis = previous.displayTimestampMillis,
+                    ),
+                    freshness.reason,
+                )
+            } else {
+                previous.analysis
+            }
+            return previous.copy(
+                display = previous.display?.let { d ->
+                    d.copy(
+                        quality = when {
+                            d.quality == DataQuality.MOCK -> DataQuality.MOCK
+                            stale -> DataQuality.STALE
+                            else -> d.quality
+                        },
+                        freshness = freshness.state,
+                    )
+                },
+                freshness = freshness,
+                analysis = analysis,
+                refreshAttempted = true,
+                refreshError = error,
+                lastRefreshFailedMillis = now,
+                lastRefreshSuccessMillis = previous.lastRefreshSuccessMillis
+                    ?: previous.displayTimestampMillis,
+            )
+        }
+        val base = fallback ?: incoming
+        return base.copy(
+            refreshAttempted = true,
+            refreshError = error,
+            lastRefreshFailedMillis = now,
+            lastRefreshSuccessMillis = null,
+        )
+    }
+
+    internal fun mockQuote(t: Ticker, error: String, now: Long): Quote {
+        val price = t.base
+        val support = price * 0.98
+        val resistance = price * 1.02
+        val input = AnalysisInput(
+            symbol = t.symbol,
+            nowMillis = now,
+            regularPrice = price,
+            previousClose = price,
+            previousDayHigh = resistance,
+            previousDayLow = support,
+            daily = null,
+            hourly = null,
+            m15 = null,
+            m5 = null,
+            regularTimestampMillis = null,
+        )
+        return Quote(
+            symbol = t.symbol,
+            name = t.name,
+            price = price,
+            open = price,
+            dayHigh = resistance,
+            dayLow = support,
+            prevClose = price,
+            support = support,
+            resistance = resistance,
+            change1h = null,
+            source = "MOCK DATA",
+            display = PriceSnapshot(
+                session = TradingSession.REGULAR,
+                price = price,
+                changePct = null,
+                timestampMillis = null,
+                source = "MOCK DATA",
+                quality = DataQuality.MOCK,
+                note = "Synthetic fallback; not a market quote",
+                freshness = FreshnessState.UNAVAILABLE,
+            ),
+            signalSource = "MOCK DATA",
+            signalQuality = DataQuality.MOCK,
+            warnings = listOf("MOCK DATA fallback: $error"),
+            analysis = MarketAnalysisEngine.waitAnalysis(input, "MOCK DATA fallback — no live provider quote"),
+            freshness = QuoteFreshness(
+                FreshnessState.UNAVAILABLE,
+                null,
+                null,
+                FreshnessPolicy.DEFAULT.regularStaleAfterMillis,
+                TradingSession.REGULAR,
+                "MOCK DATA fallback — no live provider quote",
+            ),
+            intradayProvider = IntradayProvider.NONE,
+            intradayQuality = DataQuality.MOCK,
+            intradayReason = "MOCK DATA fallback",
+            refreshAttempted = true,
+            refreshError = error,
+            lastRefreshFailedMillis = now,
+            lastRefreshSuccessMillis = null,
+        )
     }
 
     // ---------- Quote assembly ----------
@@ -137,14 +296,14 @@ object Repository {
     ): Quote {
         val y = chart?.live
         val s = stooq?.get(t.symbol)
-        val regularPrice = y?.price ?: s?.price ?: 0.0
+        val regularPrice = s?.price ?: y?.price ?: 0.0
         val provider = when {
-            y != null -> SOURCE_YAHOO
             s != null -> SOURCE_STOOQ
+            y != null -> SOURCE_YAHOO
             else -> SOURCE_NONE
         }
-        val regularTimestamp = chart?.marketTimeMillis?.takeIf { it > 0L }
-            ?: if (s != null) now else null
+        val regularTimestamp = if (s != null) now
+            else chart?.marketTimeMillis?.takeIf { it > 0L }
         val freshness = FreshnessPolicy.DEFAULT.assess(
             session = session,
             providerTimestampMillis = regularTimestamp,
@@ -159,13 +318,13 @@ object Repository {
             else -> DataQuality.DELAYED
         }
         val display = when {
-            y != null -> PriceSnapshot(
-                TradingSession.REGULAR, y.price, null, regularTimestamp,
-                SOURCE_YAHOO, displayQuality, "Yahoo regular-session price", freshness.state,
-            )
             s != null -> PriceSnapshot(
                 TradingSession.REGULAR, s.price, null, now,
                 SOURCE_STOOQ, displayQuality, "Stooq regular-session price", freshness.state,
+            )
+            y != null -> PriceSnapshot(
+                TradingSession.REGULAR, y.price, null, regularTimestamp,
+                SOURCE_YAHOO, displayQuality, "Yahoo regular-session price", freshness.state,
             )
             else -> null
         }
@@ -237,6 +396,8 @@ object Repository {
                 source = provider,
             ),
             freshness = freshness,
+            refreshAttempted = true,
+            lastRefreshSuccessMillis = now.takeIf { regularPrice > 0.0 },
         )
         val intraday = YahooIntradaySource.analyze(base, chart, m5, m15, now)
         val hasYahooCandles = chart?.oneMinute != null || m5 != null || m15 != null
@@ -268,22 +429,28 @@ object Repository {
 
     suspend fun fetchAll(
         diagnostics: DiagnosticsTracker? = null,
+        previousQuotes: Map<String, Quote> = emptyMap(),
         onQuote: ((Quote) -> Unit)? = null,
     ): FetchResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val session = SessionClock.sessionAt(Instant.ofEpochMilli(now))
         ProcessLogger.log(LogCategory.REFRESH, "Refresh started for ${TICKERS.size} tickers")
+        val stooq = fetchStooq()
         val failures = java.util.concurrent.ConcurrentHashMap<String, String>()
         val quotes = TICKERS.map { t ->
             async {
                 diagnostics?.markFetching(t.symbol)
+                var failureCategory: String? = null
+                var failureMessage: String? = null
                 try {
                     val chart = try {
                         fetchYahooChart(t.symbol)
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (e: Exception) {
-                        ProcessLogger.log(LogCategory.PROVIDER, "Yahoo live chart failed: ${e.message}", t.symbol)
+                        failureCategory = fetchErrorCategory(e)
+                        failureMessage = e.message?.takeIf { it.isNotBlank() } ?: "Yahoo chart failed"
+                        ProcessLogger.log(LogCategory.PROVIDER, "Yahoo live chart failed: $failureMessage", t.symbol)
                         null
                     }
                     val daily = fetchSeriesOrNull(t.symbol, Timeframe.DAILY)
@@ -294,9 +461,25 @@ object Repository {
                         ProcessLogger.log(LogCategory.VALIDATION, "No completed levels for ${t.symbol}", t.symbol)
                         null
                     }
-                    val q = buildQuote(t, null, chart, levels, daily, hourly, m15, m5, now, session)
+                    val incoming = buildQuote(t, stooq, chart, levels, daily, hourly, m15, m5, now, session)
+                    val effectiveFailure = failureMessage ?: if (incoming.displayPrice == null) "No provider data" else null
+                    val q = retainLastKnown(
+                        previousQuotes[t.symbol],
+                        incoming,
+                        now,
+                        effectiveFailure,
+                        mockQuote(t, effectiveFailure ?: "No provider data", now),
+                    )
                     val ext = q.extendedSnapshots.maxByOrNull { it.timestampMillis ?: 0L }
-                    if (q.displayPrice != null) {
+                    if (effectiveFailure != null) {
+                        failures[t.symbol] = effectiveFailure
+                        diagnostics?.markFailed(
+                            t.symbol,
+                            failureCategory ?: if (failureMessage == null) "NO_DATA" else "FETCH",
+                            effectiveFailure,
+                            System.currentTimeMillis(),
+                        )
+                    } else if (q.displayPrice != null) {
                         diagnostics?.markSuccess(
                             t.symbol,
                             q.display?.source,
@@ -321,10 +504,20 @@ object Repository {
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t2: Throwable) {
-                    failures[t.symbol] = t2.message ?: "Fetch failed"
-                    diagnostics?.markFailed(t.symbol, "FETCH", t2.message ?: "Fetch failed")
-                    ProcessLogger.log(LogCategory.ERROR, "Ticker fetch failed: ${t2.message}", t.symbol)
-                    emptyQuote(t).also { onQuote?.invoke(it) }
+                    val category = fetchErrorCategory(t2)
+                    val message = t2.message?.takeIf { it.isNotBlank() } ?: "Fetch failed"
+                    failures[t.symbol] = message
+                    diagnostics?.markFailed(t.symbol, category, message)
+                    ProcessLogger.log(LogCategory.ERROR, "Ticker fetch failed: $message", t.symbol)
+                    val q = retainLastKnown(
+                        previousQuotes[t.symbol],
+                        emptyQuote(t, message),
+                        now,
+                        message,
+                        mockQuote(t, message, now),
+                    )
+                    onQuote?.invoke(q)
+                    q
                 }
             }
         }.awaitAll()
@@ -335,22 +528,44 @@ object Repository {
         FetchResult(quotes, warnings, failures.toMap())
     }
 
-    internal fun placeholderQuote(t: Ticker): Quote = emptyQuote(t)
+    /** Initial state before any provider request. It is not a failure. */
+    internal fun placeholderQuote(t: Ticker): Quote = initialQuote(t)
 
-    private fun emptyQuote(t: Ticker): Quote {
+    private fun initialQuote(t: Ticker): Quote {
         val input = AnalysisInput(t.symbol, System.currentTimeMillis(), 0.0, null, null, null, null, null, null, null, null)
         return Quote(
             t.symbol, t.name, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, null, SOURCE_NONE,
             display = null, signalQuality = DataQuality.UNAVAILABLE,
-            warnings = listOf("Fetch failed"),
-            analysis = MarketAnalysisEngine.waitAnalysis(input, "Fetch failed"),
+            warnings = emptyList(),
+            analysis = MarketAnalysisEngine.waitAnalysis(input, "Waiting for first refresh"),
+            freshness = QuoteFreshness(
+                FreshnessState.UNAVAILABLE, null, null, FreshnessPolicy.DEFAULT.regularStaleAfterMillis,
+                TradingSession.CLOSED, "No provider quote yet",
+            ),
+            intradayProvider = IntradayProvider.NONE,
+            intradayQuality = DataQuality.UNAVAILABLE,
+            intradayReason = "Waiting for first refresh",
+            refreshAttempted = false,
+        )
+    }
+
+    private fun emptyQuote(t: Ticker, error: String = "Fetch failed"): Quote {
+        val input = AnalysisInput(t.symbol, System.currentTimeMillis(), 0.0, null, null, null, null, null, null, null, null)
+        return Quote(
+            t.symbol, t.name, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, null, SOURCE_NONE,
+            display = null, signalQuality = DataQuality.UNAVAILABLE,
+            warnings = listOf(error),
+            analysis = MarketAnalysisEngine.waitAnalysis(input, error),
             freshness = QuoteFreshness(
                 FreshnessState.UNAVAILABLE, null, null, FreshnessPolicy.DEFAULT.regularStaleAfterMillis,
                 TradingSession.CLOSED, "No provider quote",
             ),
             intradayProvider = IntradayProvider.NONE,
             intradayQuality = DataQuality.UNAVAILABLE,
-            intradayReason = "Fetch failed",
+            intradayReason = error,
+            refreshAttempted = true,
+            refreshError = error,
+            lastRefreshFailedMillis = System.currentTimeMillis(),
         )
     }
 }

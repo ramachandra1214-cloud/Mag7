@@ -173,11 +173,12 @@ fun MainScreen(
             dragJustFinished = false
         }
     }
-    val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
+    val rowHeightPx = with(LocalDensity.current) { 92.dp.toPx() }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         MainHeader(alpaca, refresh, onRefresh, onDiagnostics, onSettings)
         ColumnHeader()
         OrderHint(onResetOrder)
+        HomeStateBanner(quotes, refresh)
         if (quotes.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Green, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
@@ -271,16 +272,18 @@ fun MainHeader(
         Text("Mag ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
-        Text("11 tickers", color = TextSecondary, fontSize = 11.sp)
+        Text("8 tickers", color = TextSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
         HeaderRefreshIcon(refresh, onRefresh)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         val alpacaLabel = alpacaStatusLabel(alpaca.credentialState)
         Text(
             alpacaLabel.first,
             color = alpacaLabel.second,
-            fontSize = 9.sp,
+            fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(5.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(4.dp),
         )
         Text(
             "⚙", color = TextSecondary, fontSize = 15.sp,
@@ -301,27 +304,70 @@ fun alpacaStatusLabel(state: CredentialState): Pair<String, Color> = when (state
 @Composable
 fun ColumnHeader() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Text("TICKER", Modifier.weight(.14f), color = TextSecondary, fontSize = 9.sp)
-        Text("PRICE", Modifier.weight(.24f), color = TextSecondary, fontSize = 9.sp)
-        Text("SIGNAL", Modifier.weight(.15f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
-        Text("SOURCE / FRESHNESS", Modifier.weight(.47f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
+        Text("TICKER", Modifier.weight(.19f), color = TextSecondary, fontSize = 9.sp)
+        Text("PRICE", Modifier.weight(.37f), color = TextSecondary, fontSize = 9.sp)
+        Text("SIGNAL", Modifier.weight(.14f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
+        Text("S / R", Modifier.weight(.30f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+}
+
+@Composable
+fun HomeStateBanner(quotes: List<Quote>, refresh: RefreshState) {
+    val failed = quotes.count { it.refreshError != null }
+    val stale = quotes.count { it.displayPrice != null && it.freshness?.state == FreshnessState.STALE }
+    val message = when (homeOverallState(quotes, refresh.isRefreshing)) {
+        HomeOverallState.LOADING -> "Loading market data…" to Yellow
+        HomeOverallState.WAITING -> "Waiting for first refresh…" to TextSecondary
+        HomeOverallState.ALL_FAILED -> "No provider data. Latest refresh failed." to Red
+        HomeOverallState.MOCK_FALLBACK -> "No provider data. Showing MOCK DATA fallback." to Yellow
+        HomeOverallState.PARTIAL_FAILURE ->
+            "$failed ticker(s) failed; showing last valid or MOCK DATA where available." to Yellow
+        HomeOverallState.STALE ->
+            "$stale stale quote(s); signals are WAIT until fresh data arrives." to Yellow
+        HomeOverallState.OK -> null
+    }
+    message?.let { (text, color) ->
+        Box(Modifier.fillMaxWidth().background(Surface).padding(horizontal = 14.dp, vertical = 5.dp)) {
+            Text(text, color = color, fontSize = 10.sp, maxLines = 1)
+        }
+    }
 }
 
 @Composable
 fun QuoteRow(q: Quote, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val summary = q.homeSummary()
     Row(
-        modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(summary.symbol, Modifier.weight(.14f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(summary.priceText, Modifier.weight(.24f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Box(Modifier.weight(.15f), contentAlignment = Alignment.Center) { SignalBadge(summary.signal) }
-        Column(Modifier.weight(.47f), horizontalAlignment = Alignment.End) {
-            Text(summary.source, color = TextPrimary, fontSize = 10.sp, maxLines = 1)
-            Text("${summary.quality} · ${summary.freshness}", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
+        Text(
+            summary.symbol, Modifier.weight(.19f), color = TextPrimary, fontSize = 13.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+        )
+        Column(Modifier.weight(.37f)) {
+            Text(summary.priceText, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${summary.source} · ${summary.quality} · ${summary.freshness} · ${summary.ageText}",
+                color = if (summary.state == HomeDataState.NO_DATA) Red else TextSecondary,
+                fontSize = 7.sp, maxLines = 1,
+            )
+            summary.extendedText?.let {
+                Text(it, color = TextSecondary, fontSize = 7.sp, maxLines = 1)
+            }
+            when (summary.state) {
+                HomeDataState.INITIAL_LOADING -> Text("LOADING", color = TextSecondary, fontSize = 7.sp)
+                HomeDataState.NO_DATA -> Text("NO DATA", color = Red, fontSize = 7.sp)
+                HomeDataState.PARTIAL_FAILURE -> Text("LAST REFRESH FAILED", color = Yellow, fontSize = 7.sp)
+                HomeDataState.MOCK_FALLBACK -> Text("MOCK DATA FALLBACK", color = Yellow, fontSize = 7.sp)
+                HomeDataState.STALE -> Text("STALE QUOTE", color = Yellow, fontSize = 7.sp)
+                HomeDataState.OK -> Unit
+            }
+        }
+        Box(Modifier.weight(.14f), contentAlignment = Alignment.Center) { SignalBadge(summary.signal) }
+        Column(Modifier.weight(.30f), horizontalAlignment = Alignment.End) {
+            Text("S ${summary.supportText}", color = Red.copy(alpha = .9f), fontSize = 9.sp, maxLines = 1)
+            Text("R ${summary.resistanceText}", color = Green.copy(alpha = .9f), fontSize = 9.sp, maxLines = 1)
         }
     }
 }
@@ -343,8 +389,11 @@ fun extendedLine(q: Quote): String? {
 @Composable
 fun SignalBadge(s: Signal, big: Boolean = false) {
     val c = sigColor(s)
-    Box(Modifier.background(c.copy(alpha = 0.18f), RoundedCornerShape(6.dp)).padding(horizontal = if (big) 16.dp else 8.dp, vertical = if (big) 7.dp else 4.dp)) {
-        Text(s.name, color = c, fontSize = if (big) 18.sp else 10.sp, fontWeight = FontWeight.Bold)
+    Box(Modifier.background(c.copy(alpha = 0.18f), RoundedCornerShape(6.dp)).padding(horizontal = if (big) 16.dp else 5.dp, vertical = if (big) 7.dp else 4.dp)) {
+        Text(
+            s.name, color = c, fontSize = if (big) 18.sp else 9.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+        )
     }
 }
 
@@ -427,10 +476,19 @@ fun DetailScreen(
         Text("CURRENT SIGNAL", color = TextSecondary, fontSize = 9.sp)
         SignalBadge(q.signal, big = true)
         Text(
-            "Daily ${q.signal.name} · ${q.display?.qualityLabel ?: q.displayQuality.name} · ${q.displaySource} · " +
+            "Daily ${q.signal.name} · quality ${q.display?.qualityLabel ?: q.displayQuality.name} · " +
+                "source ${q.displaySource} · " +
                 (q.displayTimestampMillis?.let { fullTime(it) } ?: "timestamp unavailable"),
             color = TextSecondary, fontSize = 10.sp,
         )
+        q.refreshError?.let {
+            val status = if (q.displayQuality == DataQuality.MOCK) {
+                "MOCK DATA fallback — no live provider quote. Provider error: $it."
+            } else {
+                "Latest refresh failed: $it. Showing the last valid quote."
+            }
+            Text(status, color = Yellow, fontSize = 10.sp)
+        }
         q.freshness?.let {
             Text(
                 "${it.state.name} · ${WaitExplanation.ageLabel(it.ageMillis)} · " +

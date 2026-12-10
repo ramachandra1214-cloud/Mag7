@@ -89,6 +89,8 @@ object V16TestData {
             signalSource = Sources.YAHOO,
             signalQuality = DataQuality.DELAYED,
             freshness = fresh,
+            refreshAttempted = true,
+            lastRefreshSuccessMillis = nowMillis - 30_000L,
         )
     }
 

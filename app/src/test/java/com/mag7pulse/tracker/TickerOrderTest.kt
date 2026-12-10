@@ -13,9 +13,9 @@ class TickerOrderTest {
     }
 
     @Test
-    fun defaultOrderContainsAllElevenSymbols() {
+    fun defaultOrderContainsAllEightSymbols() {
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "VEEV", "GLD", "SLV"),
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
             TickerOrderRules.defaultOrder,
         )
         assertEquals(TickerOrderRules.defaultOrder, TickerOrderRules.sanitize(null))
@@ -24,7 +24,7 @@ class TickerOrderTest {
     @Test
     fun unknownAndDuplicateSymbolsAreRemovedAndNewSymbolsAppended() {
         assertEquals(
-            listOf("SPY", "NVDA", "AAPL", "MSFT", "AMZN", "META", "GOOGL", "TSLA", "VEEV", "GLD", "SLV"),
+            listOf("SPY", "NVDA", "AAPL", "MSFT", "AMZN", "META", "GOOGL", "TSLA"),
             TickerOrderRules.sanitize(listOf("SPY", "NVDA", "SPY", "UNKNOWN", "AAPL")),
         )
     }

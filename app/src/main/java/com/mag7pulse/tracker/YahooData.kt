@@ -15,17 +15,34 @@ import java.time.Instant
 import java.time.LocalTime
 import java.util.concurrent.ConcurrentHashMap
 
+internal val YAHOO_HOSTS = listOf("query2.finance.yahoo.com", "query1.finance.yahoo.com")
+
 internal fun httpText(url: String, timeoutMs: Int = 8_000): String {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = timeoutMs
     c.readTimeout = timeoutMs
-    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.6.1")
+    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.6.2")
     try {
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
         return c.inputStream.bufferedReader().use { it.readText() }
     } finally {
         c.disconnect()
     }
+}
+
+/** Yahoo occasionally rate-limits one edge host; try both before failing the refresh. */
+internal fun yahooText(pathAndQuery: String, timeoutMs: Int = 8_000): String {
+    var last: Throwable? = null
+    for (host in YAHOO_HOSTS) {
+        try {
+            return httpText("https://$host$pathAndQuery", timeoutMs)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            last = e
+        }
+    }
+    throw last ?: IllegalStateException("Yahoo request failed")
 }
 
 data class YahooChart(
@@ -218,10 +235,10 @@ object YahooHistoryClient {
             val now = System.currentTimeMillis()
             cache[key]?.let { if (!force && now - it.fetchedAt < timeframe.cacheTtlMillis) return@withContext it.series }
             permits.withPermit {
-                val url = "https://query1.finance.yahoo.com/v8/finance/chart/$symbol" +
+                val path = "/v8/finance/chart/$symbol" +
                     "?interval=${timeframe.yahooInterval}&range=${timeframe.yahooRange}&includePrePost=false"
                 val json = try {
-                    httpText(url)
+                    yahooText(path)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (e: Exception) {

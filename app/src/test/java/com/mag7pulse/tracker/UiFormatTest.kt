@@ -77,14 +77,14 @@ class UiFormatTest {
         val keys = TICKERS.flatMap { t ->
             listOf(researchKey(t.symbol, ResearchPeriod.D14), researchKey(t.symbol, ResearchPeriod.D30))
         }
-        assertEquals(22, keys.size)
-        assertEquals(22, keys.distinct().size)
+        assertEquals(TICKERS.size * 2, keys.size)
+        assertEquals(TICKERS.size * 2, keys.distinct().size)
     }
 
-    @Test fun elevenTickersAreExact() {
-        assertEquals(11, TICKERS.size)
+    @Test fun eightTickersAreExact() {
+        assertEquals(8, TICKERS.size)
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "VEEV", "GLD", "SLV"),
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
             TICKERS.map { it.symbol },
         )
         assertEquals(TICKERS.size, TICKERS.map { it.symbol }.distinct().size)

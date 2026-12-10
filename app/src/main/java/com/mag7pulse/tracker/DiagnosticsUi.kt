@@ -121,7 +121,7 @@ fun DiagnosticsScreen(
     ) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(vertical = 4.dp))
         Text("Mag Pulse · Diagnostics", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Actual refresh process state · v1.6.1", color = TextSecondary, fontSize = 11.sp)
+        Text("Actual refresh process state · v1.6.2", color = TextSecondary, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(14.dp)) {
             Text(
@@ -129,6 +129,17 @@ fun DiagnosticsScreen(
                 color = if (diag.isRefreshing) Yellow else Green,
                 fontSize = 13.sp, fontWeight = FontWeight.Bold,
             )
+            val latest = when {
+                diag.isRefreshing -> "in progress"
+                diag.startedAtMillis == null -> "not started"
+                diag.failedTickers > 0 -> "partial failure"
+                diag.successfulTickers == diag.totalTickers -> "success"
+                else -> "incomplete"
+            }
+            Text("Latest refresh: $latest", color = TextSecondary, fontSize = 11.sp)
+            if (quotes.none { it.refreshAttempted }) {
+                Text("No refresh attempt has completed yet. Showing initial loading placeholders.", color = Yellow, fontSize = 11.sp)
+            }
             Text("Auto-refresh: ${if (diag.autoRefreshActive) "active (30s foreground)" else "inactive"}", color = TextSecondary, fontSize = 11.sp)
             Text("Background WorkManager: minimum 15-minute periodic checks; not 30-second background updates.", color = TextSecondary, fontSize = 10.sp)
             Text("Started: ${diag.startedAtMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 11.sp)
@@ -153,6 +164,19 @@ fun DiagnosticsScreen(
                 Text("Regular: ${d.providerRegular ?: "—"} • provider ts ${d.regularProviderTimestampMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
                 val q = quotes.firstOrNull { it.symbol == t.symbol }
                 q?.let {
+                    Text(
+                        "Price: ${it.displayPrice?.let { p -> "$" + f2(p) } ?: "—"} • " +
+                            "source ${it.displaySource} • quality ${it.displayQuality.name}",
+                        color = if (it.displayPrice == null) Red else TextSecondary,
+                        fontSize = 10.sp,
+                    )
+                    if (it.refreshError != null) {
+                        Text(
+                            "Latest refresh failed: ${it.refreshError}" +
+                                if (it.displayPrice != null) " (showing last valid quote)" else "",
+                            color = Yellow, fontSize = 10.sp,
+                        )
+                    }
                     Text(
                         "Freshness: ${it.freshness?.state ?: "—"} • ${WaitExplanation.ageLabel(it.freshness?.ageMillis)}",
                         color = if (it.freshness?.isUsable == true) TextSecondary else Yellow,

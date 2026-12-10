@@ -16,7 +16,7 @@ class DiagnosticsTest {
         }
         d.finishRefresh(200L)
         val s = d.state.value
-        assertEquals(11, s.successfulTickers)
+        assertEquals(8, s.successfulTickers)
         assertEquals(0, s.failedTickers)
         assertEquals(200L, s.lastSuccessMillis)
         assertEquals(100L, s.durationMs)
@@ -83,10 +83,10 @@ class DiagnosticsTest {
         ProcessLogger.clear()
     }
 
-    @Test fun initialDiagnosticsListsAllElevenTickers() {
+    @Test fun initialDiagnosticsListsAllEightTickers() {
         val s = DiagnosticsTracker(clock = { 0L }).state.value
-        assertEquals(11, s.tickers.size)
-        assertEquals(11, s.totalTickers)
+        assertEquals(8, s.tickers.size)
+        assertEquals(8, s.totalTickers)
         assertNull(s.lastSuccessMillis)
         assertTrue(s.tickers.values.all { it.status == RefreshStatus.PENDING })
     }

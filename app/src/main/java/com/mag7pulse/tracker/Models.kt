@@ -25,7 +25,7 @@ data class Ticker(
     val providerSymbol: String = symbol,
 )
 
-/** The fixed 11-instrument research watchlist. */
+/** The fixed eight-instrument watchlist: Magnificent 7 plus SPY. */
 val TICKERS = listOf(
     Ticker("AAPL", "Apple Inc.", 230.0, exchange = "NasdaqGS"),
     Ticker("MSFT", "Microsoft Corporation", 430.0, exchange = "NasdaqGS"),
@@ -35,9 +35,6 @@ val TICKERS = listOf(
     Ticker("GOOGL", "Alphabet Inc.", 175.0, exchange = "NasdaqGS"),
     Ticker("TSLA", "Tesla, Inc.", 350.0, exchange = "NasdaqGS"),
     Ticker("SPY", "State Street SPDR S&P 500 ETF Trust", 600.0, AssetCategory.BROAD_MARKET_ETF, "NYSEArca"),
-    Ticker("VEEV", "Veeva Systems Inc.", 276.0, exchange = "NYSE"),
-    Ticker("GLD", "SPDR Gold Shares", 352.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
-    Ticker("SLV", "iShares Silver Trust", 42.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
 )
 
 data class Levels(
@@ -140,6 +137,12 @@ data class Quote(
     val intradayQuality: DataQuality? = null,
     val intradayReason: String? = null,
     val intradayFallbackFrom: String? = null,
+    /** False only for the initial placeholders before the first refresh attempt. */
+    val refreshAttempted: Boolean = false,
+    /** Latest refresh failure for this ticker, or null when the latest refresh succeeded. */
+    val refreshError: String? = null,
+    val lastRefreshFailedMillis: Long? = null,
+    val lastRefreshSuccessMillis: Long? = null,
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean
@@ -169,13 +172,31 @@ data class Quote(
         }
 
     val signal: Signal
-        get() = analysis?.signal ?: if (signalAvailable) simpleSignal else Signal.WAIT
+        get() = when {
+            freshness?.state == FreshnessState.STALE ||
+                freshness?.state == FreshnessState.UNAVAILABLE -> Signal.WAIT
+            displayQuality == DataQuality.MOCK ||
+                signalQuality == DataQuality.MOCK ||
+                displayQuality == DataQuality.STALE ||
+                signalQuality == DataQuality.STALE ||
+                displayQuality == DataQuality.UNAVAILABLE ||
+                signalQuality == DataQuality.UNAVAILABLE ||
+                displayQuality == DataQuality.INDICATIVE ||
+                signalQuality == DataQuality.INDICATIVE -> Signal.WAIT
+            else -> analysis?.signal ?: if (signalAvailable) simpleSignal else Signal.WAIT
+        }
 
     val signalUnavailableText: String
         get() = "WAIT — SIGNAL DATA UNAVAILABLE"
 
     val displayPrice: Double?
         get() = display?.takeIf { it.available }?.price ?: price.takeIf { it.isFinite() && it > 0.0 }
+
+    val isInitialLoading: Boolean
+        get() = !refreshAttempted && displayPrice == null
+
+    val retainedAfterFailure: Boolean
+        get() = refreshError != null && displayPrice != null
 
     val displaySource: String
         get() = display?.source ?: source

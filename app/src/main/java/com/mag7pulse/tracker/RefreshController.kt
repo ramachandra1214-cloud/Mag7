@@ -80,18 +80,24 @@ class RefreshController(
             val now = clock()
             onSuccess(result, now)
             val complete = result.failures.isEmpty()
+            val error = if (complete) null else buildString {
+                append("${result.failures.size} ticker(s) failed")
+                result.failures.entries.firstOrNull()?.let { (symbol, message) ->
+                    append(": $symbol $message")
+                }
+            }
             _state.update {
                 it.copy(
                     isRefreshing = false,
                     lastSuccessMillis = if (complete) now else it.lastSuccessMillis,
-                    lastError = if (complete) null else "${result.failures.size} ticker(s) failed",
+                    lastError = error,
                     warnings = result.warnings,
                     lastCycleComplete = complete,
                     partial = !complete,
                     timedOut = false,
                 )
             }
-            diagnostics?.finishRefresh(now, if (complete) null else "${result.failures.size} ticker(s) failed")
+            diagnostics?.finishRefresh(now, error)
         } catch (te: TimeoutCancellationException) {
             val now = clock()
             diagnostics?.markAllFailed("TIMEOUT", "Refresh timed out", now)

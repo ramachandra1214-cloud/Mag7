@@ -18,6 +18,9 @@ class HomePresentationTest {
         assertEquals(Sources.YAHOO, summary.source)
         assertEquals("DELAYED", summary.quality)
         assertEquals("FRESH", summary.freshness)
+        assertEquals("$90.00", summary.supportText)
+        assertEquals("$110.00", summary.resistanceText)
+        assertEquals(HomeDataState.OK, summary.state)
         assertFalse(summary.toString().contains("WAIT because"))
         assertFalse(summary.toString().contains("Last 5"))
         assertFalse(summary.toString().contains("threshold"))
@@ -28,6 +31,20 @@ class HomePresentationTest {
         val summary = q.homeSummary()
         assertEquals("—", summary.priceText)
         assertEquals("UNAVAILABLE", summary.freshness)
+        assertEquals("—", summary.supportText)
+        assertEquals("—", summary.resistanceText)
+        assertEquals(HomeDataState.INITIAL_LOADING, summary.state)
+    }
+
+    @Test fun homeSummaryRestoresCompactExtendedHoursLine() {
+        val q = V16TestData.quoteWithSignal("AAPL", Signal.WAIT).copy(
+            afterHours = PriceSnapshot(
+                TradingSession.AFTER_HOURS, 101.5, 0.5, now - 60_000L,
+                Sources.YAHOO_POST, DataQuality.DELAYED,
+            ),
+        )
+        val summary = q.homeSummary()
+        assertTrue(summary.extendedText!!.contains("After $101.50"))
     }
 
     @Test fun selectingTickerResolvesOnlyThatDetailQuote() {

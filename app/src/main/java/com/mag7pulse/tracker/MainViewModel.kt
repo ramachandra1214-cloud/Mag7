@@ -62,7 +62,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val refreshController = RefreshController(
         scope = viewModelScope,
         fetch = {
-            val result = Repository.fetchAll(diagnosticsTracker) { q -> publishPartial(q) }
+            val previous = _quotes.value.associateBy { it.symbol }
+            val result = Repository.fetchAll(diagnosticsTracker, previous) { q -> publishPartial(q) }
             enrichWithAlpaca(result)
         },
         onSuccess = { result, now ->

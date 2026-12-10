@@ -1,139 +1,109 @@
-# Mag Pulse 1.6.1 — Build Report
+# Mag Pulse 1.6.2 — Build Report
 
-Status: **debug APK built and inspected locally**. No physical-device install was
-performed because no Android device was attached.
+Status: **debug APK built, inspected, signed, installed on an x86_64 Android
+emulator and exercised.** No physical Android phone was attached.
 
-## Baseline and branch
+## Project and isolation
 
+- Project: Mag Pulse (Mag7Pulse)
 - Repository: `ramachandra1214-cloud/Mag7`
-- Baseline branch: `v1.6-yahoo-intraday-branding`
-- Baseline commit: `ce615c8` (v1.6 debug work)
-- Implementation branch: `v1.6.1-signal-history-ui`
-- Implementation commit: `9d71862`
-- Version: `1.6.1`, versionCode `8`
+- Branch: `v1.6.2-stability-ui-rework`
 - Package: `com.mag7pulse.tracker`
 - User-facing name: **Mag Pulse**
-- Original v1.6 APK preserved at `dist/MagPulse-Android-v1.6-debug.apk`
-- Protected `mag7-pulse` branch and v1.3/v1.5 tags untouched
+- Version: `1.6.2`, versionCode `9`
+- No files in the AURA repository were read, modified or committed.
+- Existing v1.6.1 APK, release tags and history are preserved.
 
-## Scope
+## Baseline inspection
 
-v1.6.1 is a UI and signal-history presentation release. It does not modify:
+The supplied project is a Kotlin/Jetpack Compose Android app using MVVM,
+StateFlow, Coroutines, WorkManager, Room-adjacent local stores and optional
+Alpaca integration. The original Muse ZIP defined exactly eight tickers:
+AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA and SPY.
 
-- CALL/PUT/WAIT thresholds or calculations.
-- Daily signal engine.
-- Yahoo daily or 1m/5m/15m intraday handling.
-- Session bounds.
-- Per-ticker provider fallback.
-- Alpaca IEX validation.
-- SIP separation or delayed-data handling.
-- Stale-data protection.
-- Refresh intervals or timeout behavior.
-- Signal-change detection rules or notification rules.
+The working project had drifted to an eleven-instrument watchlist and had
+regressed mock-fallback labelling: retained mock rows became `STALE` instead of
+remaining `MOCK DATA`. The detail screen also claimed “Showing the last valid
+quote” for mock data that had no live quote.
 
-## What changed
+## What was fixed
 
-### Home page
+- Restored the watchlist to the eight specified tickers only; removed VEEV, GLD
+  and SLV from the default list and updated all ticker-dependent tests.
+- Preserved the `MOCK DATA` quality label when a retained mock quote becomes
+  stale, so the home banner and row status stay accurate.
+- Changed the detail status to `MOCK DATA fallback — no live provider quote`
+  instead of claiming a last valid quote.
+- Widened the ticker column so `GOOGL` renders on one line on a 320 dp screen.
+- Added Yahoo host failover: `query2.finance.yahoo.com` first, then
+  `query1.finance.yahoo.com`. `query1` was returning HTTP 429/401 from the
+  build host while `query2` returned valid chart JSON.
+- Added a Stooq batch quote attempt before Yahoo. Stooq returned HTTP 404 from
+  the build host, so the app falls through to Yahoo; Stooq parsing and fallback
+  remain unit-tested.
+- Added a regression test proving retained mock quotes keep the mock label.
+- Updated README, test report and build report for v1.6.2.
 
-- Removed WAIT explanation text from home rows.
-- Removed intraday blocks and support/resistance columns from the home rows.
-- Removed the home-page intraday alert banner.
-- Home rows now show only symbol, latest displayed price, current signal,
-  provider/source, quality and freshness/status.
-- Header now labels the compact columns `TICKER`, `PRICE`, `SIGNAL`,
-  `SOURCE / FRESHNESS`.
-- Row height was reduced for a compact scan.
-
-### Detail screen
-
-- Added an explicit `CURRENT SIGNAL` label before the current badge.
-- Kept the existing WAIT explanation and full technical analysis.
-- Added **Last 5 Signal Changes** for the selected ticker only.
-- History rows show date/time, previous → new signal, price at transition,
-  provider, quality/freshness and the existing explanation.
-- History is sorted by timestamp, newest first.
-- Empty history shows exactly `No recorded signal changes yet.`
-- Fewer than five records show only available records.
-- Older records remain stored; five is a display limit only.
-
-### History recording
-
-- Reused the existing `SignalChangeTracker` and
-  `SharedPreferencesSignalChangeStore`.
-- Added `price` and `freshness` to new `SignalChangeEvent` records.
-- Old records without price/freshness remain readable and show `—`.
-- Per-ticker filtering is performed by `SignalHistoryPresentation`.
-- Current signal remains separate from historical rows.
-
-## APK evidence
-
-Path: `app/build/outputs/apk/debug/app-debug.apk`
-Copy: `dist/MagPulse-Android-v1.6.1-debug.apk`
-
-- Size: **8,813,448 bytes**
-- SHA-256: `0675ec869b44ca51a2ebc0353a14da6dfcf4289356dbd724e703ad4d8dc6bb32`
-- Package: `com.mag7pulse.tracker`
-- versionCode: `8`
-- versionName: `1.6.1`
-- minSdk: `26`
-- targetSdk: `34`
-- compileSdk: `34`
-- Launcher: `com.mag7pulse.tracker.MainActivity`
-- Application label: `Mag Pulse`
-- Debug signature verified with `apksigner`
-- Metadata inspected with `aapt dump badging`
-
-The original v1.6 APK remains untouched at
-`dist/MagPulse-Android-v1.6-debug.apk` with SHA-256
-`3b3dd02a61df381acfcfa148a814f8a7abd44d0d04eb6412dedf6ec83c1e529d`.
-
-## Build commands
+## Build commands and results
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 export ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk
-export PATH=$JAVA_HOME/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/cmake/3.22.1/bin:$PATH
+export PATH=$JAVA_HOME/bin:/opt/android-sdk/platform-tools:$PATH
 
-./gradlew :app:testDebugUnitTest --rerun-tasks --no-daemon --console=plain
-./gradlew :app:assembleDebug --no-daemon --console=plain
+./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
 ```
 
-Results:
+- Tests: **229 tests, 0 failures, 0 errors, 6 skipped** (opt-in live/audit tests).
+- Build: **BUILD SUCCESSFUL**.
+- APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Size: `9,100,225` bytes (8.7 MiB)
+- SHA-256: `53305b85ff853265e13a7c937a6fceb2bd1ceb6b5943e1c68ca8380dd678890b`
+- `aapt dump badging`: package `com.mag7pulse.tracker`, versionCode `9`,
+  versionName `1.6.2`, minSdk `26`, targetSdk `34`.
+- `apksigner verify`: **Verifies**, APK Signature Scheme v2, debug key.
 
-- Unit tests: **BUILD SUCCESSFUL**
-- Debug APK: **BUILD SUCCESSFUL**
+## Live provider verification
 
-## Test evidence
+A host-JVM opt-in test fetched all eight tickers through the real Yahoo path:
 
-Offline suite: **218 tests, 0 failures, 0 errors, 6 skipped**.
+```bash
+MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*LiveProviderIntegrationTest.liveFetchCoversAllEightTickersWithAnalysis' \
+  --no-daemon --console=plain
+```
 
-The new tests cover compact home presentation, detail navigation resolution,
-WAIT explanation availability, per-ticker history, all six transitions,
-duplicate suppression, unchanged-signal suppression, newest-first five-row
-display, fewer-than-five and empty states, stale/unavailable/invalid rejection,
-transition price/freshness recording, legacy record compatibility and current
-versus historical signal separation.
+Result: **1 test, 0 failures**. All eight symbols returned real prices and
+previous-day support/resistance levels. The market was closed, so the app
+correctly marked the quotes `STALE` and produced WAIT rather than CALL/PUT.
 
-See `TEST_RESULTS.md` for the requirement-to-test map.
+Stooq's public CSV endpoint returned HTTP 404 from the build host on repeated
+attempts (including `stooq.com` and `stooq.pl`). The app therefore cannot claim
+a successful live Stooq response; its parser, daily parser and fallback path
+are covered by unit tests.
 
-## Honest limitations
+## Emulator verification
 
-- **No physical-device installation was tested.** `adb devices` had no device.
-- Notification delivery and WorkManager scheduling were not observed on a phone.
-- Alpaca IEX/SIP live access was not tested; no credentials are available.
-- Stooq live access remains blocked by browser verification and is not used.
-- Yahoo is an external service without an SLA.
-- No GitHub release or push was made for v1.6.1.
+- AVD `mag7_api34`, x86_64 API 34, software rendering.
+- APK installed with `adb install -r`; launch succeeded with
+  `topResumedActivity=com.mag7pulse.tracker/.MainActivity`.
+- Home screen showed eight tickers and the `8 tickers` header.
+- Emulator networking was unavailable (`Network is unreachable`), so all rows
+  correctly showed `MOCK DATA FALLBACK`, `WAIT`, and the banner
+  `No provider data. Showing MOCK DATA fallback.`
+- Detail screen opened and showed the mock-fallback explanation, WAIT signal
+  and unavailable chart state.
+- The 30-second foreground loop and WorkManager 15-minute background worker are
+  present and covered by tests. Notification permission is requested on
+  Android 13+ and duplicate prevention is unit-tested.
+- **No physical phone was attached, so physical-device installation and
+  notification delivery were not tested.**
 
-## Installation
+## Deliverables
 
-1. Install `dist/MagPulse-Android-v1.6.1-debug.apk` with `adb install -r ...` or a
-   file manager.
-2. Allow notifications on Android 13+.
-3. No brokerage account is required. Alpaca credentials are optional and stored
-   in Android Keystore when requested.
-4. Package name is unchanged, so installing over v1.5/v1.6 preserves app data,
-   including local signal history and saved order.
-
-This app is informational only. It is not financial advice and does not execute
-trades or options instructions.
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Complete Android Studio project: this repository/branch
+- Project ZIP: generated alongside the release asset
+- Install instructions: `README.md`
+- Test evidence: `TEST_RESULTS.md`
+- Build evidence: this file
