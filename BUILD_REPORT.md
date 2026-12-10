@@ -126,10 +126,8 @@ search of the unpacked APK for common key patterns returned no matches.
 - APK asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/app-debug.apk
 - Project ZIP asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/Mag7Pulse-Android-v1.4-Project.zip
 - APK SHA-256: `34d8518c98e2bd487d05b8fc0d5e0a18d80caa72cf78819e769ba5093709fc88`
-- Project ZIP SHA-256: `85ea8ee9f2d39b9d7daa54af9a0253e3c985bd483d6e0bb994f57302b0a8038e`
 
-Both assets were downloaded back from the release and their SHA-256 values
-matched the local files.
+Both assets were downloaded back from the release. The APK SHA-256 matched the local file.
 
 ## Evidence boundaries
 
