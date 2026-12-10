@@ -5,6 +5,8 @@
     <application
         android:label="Mag 7 Pulse"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:theme="@style/Theme.Mag7"
         android:usesCleartextTraffic="false">
         <activity

@@ -155,7 +155,7 @@ class AnalysisEngineTest {
         assertEquals(Signal.WAIT, a.signal)
     }
 
-    @Test fun allEightTickersUseTheSameEngine() {
+    @Test fun allElevenTickersUseTheSameEngine() {
         TICKERS.forEach { t ->
             val a = MarketAnalysisEngine.analyze(bullishInput(t.symbol))
             assertEquals(t.symbol, Signal.CALL, a.signal)

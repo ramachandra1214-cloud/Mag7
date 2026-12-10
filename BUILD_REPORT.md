@@ -1,172 +1,134 @@
-# Mag 7 Pulse 1.3 — Build Report
+# Mag 7 Pulse 1.4 — Build Report
 
 Date: 2026-12-10
-Repository: https://github.com/ramachandra1214-cloud/Mag7
-Branch: `mag7-pulse`
+Repository: `ramachandra1214-cloud/Mag7`
+Branch: `v1.4-intraday`
 Package: `com.mag7pulse.tracker`
+Version: `1.4` (versionCode `5`)
+Build type: debug
 
 ## Result
 
-**The v1.3 debug APK builds successfully and the default unit test suite
-passes.**
+```text
+./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+BUILD SUCCESSFUL — 139 tests, 0 failures, 0 errors, 5 opt-in tests skipped
+
+./gradlew :app:assembleDebug --no-daemon --console=plain
+BUILD SUCCESSFUL
+```
+
+APK:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
+8,658,730 bytes
+SHA-256 ea03b52a78d6c06f425775d8c66f34016cf026cdd0266ef9e53842a3af499a80
 ```
 
-| Property | Value |
-|---|---|
-| Package name | `com.mag7pulse.tracker` |
-| Version | **1.3** (versionCode **4**) |
-| minSdk | 26 |
-| targetSdk | 34 |
-| compileSdk | 34 |
-| APK size | 8,530,351 bytes |
-| SHA-256 | `9c877771e866fbf8c1bf18b4e2878c20cda137a17afc78a703b6415e710fe5ac` |
-| Signature | APK Signature Scheme v2, Android Debug key |
-| Project ZIP | `Mag7Pulse-Android-v1.3-Project.zip` (390 KB) |
-| Launch activity | `com.mag7pulse.tracker.MainActivity` |
-| App label | Mag 7 Pulse |
-
-`aapt dump badging` confirmed:
+`aapt dump badging`:
 
 ```text
-package: name='com.mag7pulse.tracker' versionCode='4' versionName='1.3'
+package: name='com.mag7pulse.tracker' versionCode='5' versionName='1.4'
+compileSdkVersion='34'
 sdkVersion:'26'
 targetSdkVersion:'34'
+launchable-activity: com.mag7pulse.tracker.MainActivity
 ```
 
-`apksigner verify` confirmed:
+`apksigner verify --verbose`:
 
 ```text
+Verifies
 Verified using v2 scheme (APK Signature Scheme v2): true
 Number of signers: 1
 ```
 
-No API key, token or credential is embedded. Yahoo and Stooq only.
+The APK contains no `PKTEST`, private-key or example credential material. A
+search of the unpacked APK for common key patterns returned no matches.
 
-## Build environment
+## What was fixed or completed
 
-- Debian GNU/Linux 13
-- OpenJDK 21.0.13.1
-- Gradle 8.7 wrapper
-- Android Gradle Plugin 8.5.2
-- Kotlin 1.9.24
-- Compose compiler 1.5.14
-- Android SDK platform 34
-- Android build-tools 34.0.0
-- No NDK/native code in this project
+### Build and compatibility
 
-## Commands
+- Added `Timeframe.M1` with a one-minute freshness limit for intraday bars.
+- Added a testable Alpaca HTTP transport abstraction so request construction,
+  feed selection and error handling can be tested without Android or a network.
+- Kept the app fully buildable without Alpaca credentials.
+- Preserved the v1.3 daily signal path and the Yahoo-primary/Stooq-fallback data
+  rules.
 
-```bash
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-export ANDROID_HOME=/opt/android-sdk
-export ANDROID_SDK_ROOT=/opt/android-sdk
-export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+### Intraday layer
 
-./gradlew :app:testDebugUnitTest --no-daemon --console=plain
-./gradlew :app:assembleDebug --no-daemon --console=plain
-```
+- Added intraday models, engine and UI.
+- Added completed-bar-only metrics for 5m/10m/15m/30m change, EMA9/20, RSI14,
+  MACD histogram, session VWAP, relative volume, ATR, range expansion, swing
+  levels, breakouts, failed breakouts and prior-day level rejection.
+- Added descriptive classifications for upward/downward momentum, developing
+  reversal, weakening momentum, volatility expansion, unusual volume, no clear
+  direction and insufficient data.
+- Added explicit 1m/5m/15m direction reporting. Disagreement is labelled
+  `TIMEFRAME CONFLICT`; the primary timeframe is named, not silently selected.
+- The daily CALL/PUT/WAIT signal is unchanged by intraday results.
 
-Final result:
+### Alpaca integration
 
-```text
-BUILD SUCCESSFUL
-```
+- Added a read-only client for `GET /v2/stocks/bars`.
+- No trading, order, position or account endpoint exists.
+- Added independent IEX and SIP calls. IEX is labelled partial-market real-time;
+  SIP is labelled consolidated and 15-minute delayed.
+- SIP end times are clamped to `now - 15 minutes`.
+- Added per-symbol verification so one successful symbol does not mark the rest
+  as verified.
+- Added credential redaction and sanitized error handling.
+- Added tests for feed separation, SIP clamp, independent symbols, 401 handling
+  and headers-only credentials.
 
-## Test result
+### Credentials and settings
 
-Default offline suite:
+- Added a settings screen with masked fields and `FLAG_SECURE`.
+- Added tapjacking protection (`filterTouchesWhenObscured`).
+- Session-only credentials are the default.
+- Optional persistence uses an Android Keystore AES-256-GCM key.
+- Persistent credential storage is excluded from backup and device transfer.
+- Added a settings status card and explicit “live features awaiting
+  configuration” states.
 
-```text
-105 tests, 0 failures, 0 errors, 5 skipped
-```
+### Historical research
 
-The five skipped tests are opt-in network/data tests:
-`LiveProviderIntegrationTest`, `BacktestIntegrationTest`,
-`EngineAuditIntegrationTest` (2 tests) and
-`PolicyValidationIntegrationTest`.
+- Added 14D and 30D tabs only.
+- Uses completed SIP 5m/15m regular-session bars, excludes pre/post-market bars,
+  respects weekends, holidays and early closes, and never fills missing sessions.
+- Reports actual session counts and `INSUFFICIENT SAMPLE` when appropriate.
+- Reports realized volatility, average daily range, 30-minute moves, average
+  absolute moves and 15-minute EMA9/EMA20 reversal frequency.
+- Research source is labelled SIP and is never mixed with IEX.
 
-Additional runs:
+### Updates and notifications
 
-- `MAG7_LIVE_TEST=1`: **passed** with real Yahoo data for all eight tickers.
-- `MAG7_BACKTEST=1`: **passed**; daily-only results are in `BACKTEST.md`.
-- `MAG7_AUDIT=1`: **passed**; actual rejection counts are in `SIGNAL_AUDIT.md`.
-- `MAG7_POLICY=1`: **passed**; chronological train/validation/test results are
-  in `BACKTEST.md` and `SIGNAL_AUDIT.md`.
-- No physical Android device or emulator was attached.
+- Foreground 30-second refresh now starts in `onStart` and stops in `onStop`.
+- WorkManager remains a 15-minute periodic safety net. Android does not
+  guarantee exact intervals and WorkManager is not a 30-second background feed.
+- Alpaca background work runs only when credentials were explicitly remembered.
+- Added intraday notification deduplication and kept daily signal deduplication.
+- Notification permission is declared and requested on Android 13+.
 
-Full evidence: `TEST_RESULTS.md`.
+### Labels and data honesty
 
-## What changed in 1.3
+- `DataQuality.REALTIME` now displays `LIVE`.
+- `DELAYED`, `PARTIAL`, `STALE`, `UNAVAILABLE`, `CLOSED` and `MOCK DATA` labels
+  remain distinct.
+- No production code assigns `MOCK`; there is no mock or estimated price path.
+  Missing data is unavailable and cannot produce a live intraday classification.
 
-### Signal diagnostics
+## Evidence boundaries
 
-- `DecisionDiagnostics` records candidate direction, basis, every policy check,
-  all rejection reasons and applied thresholds.
-- Every WAIT now exposes all failed checks, not just the first one.
-- Detail screen shows the full decision diagnostics.
-- Diagnostics screen shows the latest candidate and failed checks for all eight
-  tickers, plus the current thresholds.
-- Main screen remains the clean Muse layout.
-
-### Root-cause audit
-
-- Candidate frequency was not the bottleneck: 1,127/2,000 daily-only bars and
-  270/472 full four-timeframe decision points had a price outside the previous
-  day's range.
-- The daily-only v1.2 test made volume look dominant (924 failures), but with
-  the real 15-minute input volume failed only 19 times.
-- The full-engine blockers were distance to opposing level (238 failures),
-  confidence (132), daily trend conflict (88) and regime (57).
-- The confidence formula double-counts the score difference; this is documented
-  but not changed without out-of-sample support.
-- The failed-breakout lookback was reduced from three daily bars to one. This is
-  a logic correction, not a threshold reduction.
-
-### Backtesting
-
-- Added `BacktestEngine.runMultiTimeframe(...)` with daily + 1h + 15m + 5m real
-  history, aligned timestamps, no future bars and historical intraday clocks.
-- Added `BacktestDiagnostics` with candidate counts and per-check failures.
-- Added chronological train/validation/test comparison and per-ticker results.
-- Added the `allowNonBreakoutDirectional` experiment. It is disabled by default
-  because the out-of-sample result did not support it.
-- No thresholds were lowered to manufacture signals.
-
-### Preserved from 1.2
-
-- Muse-style main screen.
-- Yahoo and Stooq only.
-- Eight tickers only.
-- Extended-hours prices isolated from the signal.
-- 30-second foreground refresh, WorkManager background check and notifications.
-- Diagnostics and structured logging.
-- Detail screen and price chart.
-- No paid services or credentials.
-
-## Root-cause summary
-
-The low v1.2 signal frequency was the product of a long AND chain, not a lack of
-breakout candidates. The daily-only test misidentified volume because it lacked
-the 15-minute volume series. The corrected four-timeframe test shows distance,
-confidence, daily-trend conflict and regime as the largest blockers. The
-out-of-sample sample is too small and too weak to justify loosening thresholds.
-See `SIGNAL_AUDIT.md`.
-
-## Release
-
-- Tag: `mag7-pulse-v1.3-debug`
-- Release: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.3-debug
-- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/app-debug.apk
-- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/Mag7Pulse-Android-v1.3-Project.zip
-
-v1.0, v1.1 and v1.2 releases are preserved. The original
-`Mag7Pulse-Android-Complete.zip` and `BUILD_REPORT.pdf` remain in the repository.
-
-## Physical device
-
-No device or emulator was attached. `adb devices` showed no device. Physical
-installation was **not** tested. The APK was inspected with `aapt`, `apksigner`
-and `unzip`.
+- No physical Android device or emulator was attached. `adb devices` returned an
+  empty list, so hardware installation, runtime UI rendering, notification
+  delivery and WorkManager execution on a phone were **not** tested.
+- No Alpaca credentials were supplied, so no live Alpaca request was made.
+  Alpaca behavior is verified with deterministic tests of the real request and
+  parsing code using a fake transport.
+- Yahoo and Stooq were tested live with `MAG7_LIVE_TEST=1`; all eleven symbols
+  returned real provider data or an explicit no-data result.
+- The APK is debug-signed. It is not a Play Store production build.
+- This is informational software, not financial advice.

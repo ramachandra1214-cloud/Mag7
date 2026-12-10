@@ -1,120 +1,90 @@
-# Mag 7 Pulse 1.3 — Test Results
+# Mag 7 Pulse 1.4 — Test Results
 
-Date: 2026-12-10
+Date: 2026-12-10 (America/New_York build host)
+Project: `/workspace/project/Mag7`
+Branch: `v1.4-intraday`
 
-## Default offline suite
+## Normal unit test run
+
+Command:
+
+```bash
+./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+```
+
+Result:
 
 ```text
 BUILD SUCCESSFUL
-105 tests, 0 failures, 0 errors, 5 skipped
+139 tests completed
+0 failures
+0 errors
+5 skipped (opt-in integration tests)
+21 test result XML files
 ```
 
-The five skipped tests are opt-in network/data tests:
+The skipped tests are opt-in network/backtest/audit tests:
 
-- `LiveProviderIntegrationTest`
-- `BacktestIntegrationTest`
-- `EngineAuditIntegrationTest` (2 tests)
-- `PolicyValidationIntegrationTest`
+- `LiveProviderIntegrationTest.liveFetchCoversAllElevenTickersWithAnalysis`
+- `BacktestIntegrationTest.realDataBacktestAcrossAllElevenTickers`
+- `EngineAuditIntegrationTest.multiTimeframeRejectionAudit`
+- `EngineAuditIntegrationTest.dailyOnlyRejectionAudit`
+- `PolicyValidationIntegrationTest.chronologicalPolicyComparison`
 
-## Test classes
+## Live Yahoo / Stooq run
 
-| Test class | Tests | Failures | Errors | Skipped |
-|---|---:|---:|---:|---:|
-| `AnalysisEngineTest` | 14 | 0 | 0 | 0 |
-| `BacktestIntegrationTest` | 1 | 0 | 0 | 1 |
-| `BacktestTest` | 6 | 0 | 0 | 0 |
-| `DecisionDiagnosticsTest` | 4 | 0 | 0 | 0 |
-| `DiagnosticsTest` | 7 | 0 | 0 | 0 |
-| `EngineAuditIntegrationTest` | 2 | 0 | 0 | 2 |
-| `IndicatorsTest` | 12 | 0 | 0 | 0 |
-| `LiveProviderIntegrationTest` | 1 | 0 | 0 | 1 |
-| `MarketDataValidatorTest` | 8 | 0 | 0 | 0 |
-| `NotifierTest` | 4 | 0 | 0 | 0 |
-| `PolicyValidationIntegrationTest` | 1 | 0 | 0 | 1 |
-| `RefreshControllerTest` | 6 | 0 | 0 | 0 |
-| `RepositoryTest` | 16 | 0 | 0 | 0 |
-| `SessionClockTest` | 7 | 0 | 0 | 0 |
-| `SignalTest` | 8 | 0 | 0 | 0 |
-| `UiFormatTest` | 8 | 0 | 0 | 0 |
-| **Total** | **105** | **0** | **0** | **5** |
-
-## New v1.3 unit tests
-
-- WAIT records all actual failed checks, the `NONE` candidate and applied
-  thresholds.
-- CALL records passed checks, the `BREAKOUT` basis and thresholds.
-- The optional non-breakout mode produces a `TREND` candidate without requiring
-  a previous-day breakout.
-- Failed-breakout lookback is configurable: a two-day-old failure is ignored
-  with lookback 1 but detected with lookback 3.
-- Backtest diagnostics count candidates and rejection checks.
-- Multi-timeframe backtest supplies all four timeframes and tags its mode.
-
-## Opt-in network/data runs
-
-### Live provider test
+Command:
 
 ```bash
 MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
   --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
 ```
 
-Result: **passed**. All eight tickers returned a real regular-session price and
-an analysis. The run was outside regular market hours, so all eight correctly
-returned WAIT with intraday factors unavailable. Extended-hours values with
-timestamps were parsed for AAPL/MSFT/NVDA/AMZN/META/GOOGL/TSLA/SPY. Stooq was
-unavailable from the build network and was reported as a warning.
+Result: **BUILD SUCCESSFUL**. The live test fetched all eleven symbols and
+verified that each source was Yahoo, Stooq or the explicit no-data marker. It
+also checked that every displayed extended-hours snapshot had a real timestamp
+and price.
 
-### Daily-only backtest
+Sample live output (2026-12-10):
 
-```bash
-MAG7_BACKTEST=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*BacktestIntegrationTest' --no-daemon --console=plain
+```text
+AAPL  regular=348.60  signal=WAIT  support=348.14  resistance=353.85  pre=348.06
+MSFT  regular=455.055 signal=WAIT  support=453.55  resistance=470.88  pre=452.42
+NVDA  regular=128.435 signal=WAIT  support=128.76  resistance=134.39  pre=130.83
+AMZN  regular=253.80  signal=WAIT  support=254.09  resistance=260.80  pre=254.61
+META  regular=660.39  signal=WAIT  support=639.75  resistance=662.75  pre=656.93
+GOOGL regular=276.91  signal=WAIT  support=278.36  resistance=285.12  pre=279.49
+TSLA  regular=355.55  signal=WAIT  support=348.17  resistance=361.20  pre=349.30
+SPY   regular=716.11  signal=WAIT  support=714.55  resistance=727.64  pre=717.33
+VEEV  regular=272.08  signal=WAIT  support=271.78  resistance=280.39  pre=273.84
+GLD   and SLV were also returned; see the XML report for the full rows.
 ```
 
-Result: **passed**. It produced 0–2 enhanced signals per ticker over the 100-bar
-2-year daily out-of-sample window. Most signals were wrong in this sample. This
-is a daily-only comparison and is not a full-engine validation. Full results are
-in `BACKTEST.md`.
+All eleven symbols returned real provider data. WAIT is a valid result when the
+policy gates are not met; it is not a test failure.
 
-### Engine audit
+## New and updated tests
 
-```bash
-MAG7_AUDIT=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*EngineAuditIntegrationTest' --no-daemon --console=plain
-```
+- `AlpacaClientTest` — parser, IEX/SIP separation, 15-minute SIP clamp, independent
+  per-symbol verification, 401 handling, credentials in headers only.
+- `CredentialManagerTest` — secret redaction, session-only default, persistent
+  vault semantics, blank input rejection.
+- `IntradayEngineTest` — upward/downward momentum, reversal, weakening,
+  volatility expansion, unusual volume, insufficient data, session close,
+  timeframe conflict reporting, notification dedupe.
+- `HistoricalResearchTest` — 14/30 session windows, SIP-only bars, pre/post
+  exclusion, no gap filling, insufficient sample, reversal statistics.
+- `ExchangeCalendarTest` — weekends, holidays, normal and early closes.
+- Existing `RepositoryTest`, `DiagnosticsTest`, `UiFormatTest`, `AnalysisEngineTest`,
+  `BacktestTest`, `DecisionDiagnosticsTest` updated for the eleven-instrument
+  watchlist and LIVE/DELAYED/MOCK DATA labels.
 
-Result: **passed**. It produced the actual rejection counts in `SIGNAL_AUDIT.md`:
+## Not tested
 
-- 1,127 candidates / 2,000 daily-only bars; 16 signals.
-- 270 candidates / 472 full four-timeframe decision points; 20 signals.
-- Daily-only volume failures: 924.
-- Four-timeframe volume failures: 19.
-- Four-timeframe distance failures: 238.
-- Four-timeframe confidence failures: 132.
-
-### Chronological policy comparison
-
-```bash
-MAG7_POLICY=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*PolicyValidationIntegrationTest' --no-daemon --console=plain
-```
-
-Result: **passed**. Training/validation/test results are in `BACKTEST.md` and
-`SIGNAL_AUDIT.md`. The v1.3 one-bar failed-breakout correction did not improve
-the out-of-sample result.
-
-## Build verification
-
-```bash
-./gradlew :app:testDebugUnitTest --no-daemon --console=plain
-./gradlew :app:assembleDebug --no-daemon --console=plain
-```
-
-Both completed with `BUILD SUCCESSFUL`. APK details are in `BUILD_REPORT.md`.
-
-## Physical device
-
-No Android device or emulator was attached. `adb devices` showed no device.
-Physical installation was **not** tested. The APK was inspected with `aapt`,
-`apksigner` and `unzip`.
+- No physical Android device or emulator was attached (`adb devices` returned an
+  empty list). Installation, runtime rendering, notification delivery and
+  WorkManager execution on hardware were **not** tested.
+- No live Alpaca request was made because no Alpaca credentials were supplied to
+  this environment. Alpaca request construction, feed separation, SIP delay and
+  error handling are covered with an in-process fake transport.
+- No end-to-end 14D/30D SIP request was made without credentials.

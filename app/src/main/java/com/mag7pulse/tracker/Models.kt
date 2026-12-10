@@ -8,20 +8,33 @@ enum class Signal { CALL, PUT, WAIT }
 
 enum class TradingSession { PRE_MARKET, REGULAR, AFTER_HOURS, OVERNIGHT, CLOSED }
 
-enum class DataQuality { REALTIME, DELAYED, INDICATIVE, STALE, UNAVAILABLE, CLOSED, MOCK }
+enum class DataQuality { REALTIME, DELAYED, INDICATIVE, PARTIAL, STALE, UNAVAILABLE, CLOSED, MOCK }
 
-data class Ticker(val symbol: String, val name: String, val base: Double)
+enum class AssetCategory { EQUITY, BROAD_MARKET_ETF, COMMODITY_TRUST }
 
-// The ONLY eight tickers this app may ever show. Do not add others here.
+data class Ticker(
+    val symbol: String,
+    val name: String,
+    val base: Double,
+    val category: AssetCategory = AssetCategory.EQUITY,
+    val exchange: String = "US",
+    val currency: String = "USD",
+    val providerSymbol: String = symbol,
+)
+
+/** The fixed 11-instrument research watchlist. */
 val TICKERS = listOf(
-    Ticker("AAPL", "Apple", 230.0),
-    Ticker("MSFT", "Microsoft", 430.0),
-    Ticker("NVDA", "NVIDIA", 140.0),
-    Ticker("AMZN", "Amazon", 205.0),
-    Ticker("META", "Meta Platforms", 600.0),
-    Ticker("GOOGL", "Alphabet", 175.0),
-    Ticker("TSLA", "Tesla", 350.0),
-    Ticker("SPY", "S&P 500 ETF", 600.0),
+    Ticker("AAPL", "Apple Inc.", 230.0, exchange = "NasdaqGS"),
+    Ticker("MSFT", "Microsoft Corporation", 430.0, exchange = "NasdaqGS"),
+    Ticker("NVDA", "NVIDIA Corporation", 140.0, exchange = "NasdaqGS"),
+    Ticker("AMZN", "Amazon.com, Inc.", 205.0, exchange = "NasdaqGS"),
+    Ticker("META", "Meta Platforms, Inc.", 600.0, exchange = "NasdaqGS"),
+    Ticker("GOOGL", "Alphabet Inc.", 175.0, exchange = "NasdaqGS"),
+    Ticker("TSLA", "Tesla, Inc.", 350.0, exchange = "NasdaqGS"),
+    Ticker("SPY", "State Street SPDR S&P 500 ETF Trust", 600.0, AssetCategory.BROAD_MARKET_ETF, "NYSEArca"),
+    Ticker("VEEV", "Veeva Systems Inc.", 276.0, exchange = "NYSE"),
+    Ticker("GLD", "SPDR Gold Shares", 352.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
+    Ticker("SLV", "iShares Silver Trust", 42.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
 )
 
 data class Levels(
@@ -65,9 +78,10 @@ data class PriceSnapshot(
 
     val qualityLabel: String
         get() = when (quality) {
-            DataQuality.REALTIME -> "REAL-TIME"
+            DataQuality.REALTIME -> "LIVE"
             DataQuality.DELAYED -> "DELAYED"
             DataQuality.INDICATIVE -> "INDICATIVE"
+            DataQuality.PARTIAL -> "PARTIAL"
             DataQuality.STALE -> "STALE"
             DataQuality.UNAVAILABLE -> "NOT AVAILABLE"
             DataQuality.CLOSED -> "CLOSED"
@@ -111,6 +125,8 @@ data class Quote(
     val analysis: SignalAnalysis? = null,
     /** Last 60 completed daily closes, oldest first, for the detail chart. */
     val sparkline: List<Double> = emptyList(),
+    /** Independent intraday research layer. Never changes the daily signal. */
+    val intraday: com.mag7pulse.tracker.analysis.IntradayAnalysis? = null,
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean

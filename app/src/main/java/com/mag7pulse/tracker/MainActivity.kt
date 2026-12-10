@@ -45,4 +45,14 @@ class MainActivity : ComponentActivity() {
         )
         setContent { Mag7Theme { App(vm) } }
     }
+
+    override fun onStart() {
+        super.onStart()
+        vm.startForegroundUpdates()
+    }
+
+    override fun onStop() {
+        vm.stopForegroundUpdates()
+        super.onStop()
+    }
 }

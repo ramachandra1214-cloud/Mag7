@@ -10,6 +10,7 @@ enum class Timeframe(
     val durationMillis: Long,
     val cacheTtlMillis: Long,
 ) {
+    M1("1-minute", "1m", "7d", 60_000L, 60_000L),
     DAILY("Daily", "1d", "1y", 24 * 60 * 60_000L, 6 * 60 * 60_000L),
     H1("1-hour", "1h", "3mo", 60 * 60_000L, 30 * 60_000L),
     M15("15-minute", "15m", "5d", 15 * 60_000L, 5 * 60_000L),
@@ -170,6 +171,7 @@ object MarketDataValidator {
         if (last != null) {
             val age = nowMillis - last.startMillis
             val maxAge = when (series.timeframe) {
+                Timeframe.M1 -> 3 * 60_000L
                 Timeframe.DAILY -> 5 * 24 * 60 * 60_000L
                 Timeframe.H1 -> 8 * 60 * 60_000L
                 Timeframe.M15 -> 3 * 60 * 60_000L

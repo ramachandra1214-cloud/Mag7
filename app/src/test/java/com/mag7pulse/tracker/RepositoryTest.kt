@@ -194,10 +194,10 @@ class RepositoryTest {
         assertTrue(levels!!.date!!.isBefore(today))
     }
 
-    @Test fun onlyEightTickers() {
-        assertEquals(8, TICKERS.size)
+    @Test fun onlyElevenTickers() {
+        assertEquals(11, TICKERS.size)
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "VEEV", "GLD", "SLV"),
             TICKERS.map { it.symbol },
         )
     }

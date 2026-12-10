@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mag7pulse.tracker.alpaca.AlpacaUiState
+import com.mag7pulse.tracker.alpaca.CredentialState
 import com.mag7pulse.tracker.analysis.MarketRegime
 import com.mag7pulse.tracker.analysis.SignalAnalysis
 
@@ -110,6 +112,7 @@ fun DiagnosticsScreen(
     diag: RefreshDiagnostics,
     logs: List<LogEntry>,
     quotes: List<Quote>,
+    alpaca: AlpacaUiState,
     onBack: () -> Unit,
 ) {
     Column(
@@ -134,6 +137,8 @@ fun DiagnosticsScreen(
             Text("Last successful refresh: ${diag.lastSuccessMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 11.sp)
             diag.lastError?.let { Text("Last error: $it", color = Red, fontSize = 11.sp) }
         }
+        Spacer(Modifier.height(14.dp))
+        AlpacaDiagnostics(alpaca)
         Spacer(Modifier.height(14.dp))
         Text("Tickers", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         TICKERS.forEach { t ->
@@ -193,5 +198,37 @@ fun DiagnosticsScreen(
             )
         }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+
+@Composable
+fun AlpacaDiagnostics(a: AlpacaUiState) {
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(14.dp)) {
+        Text("Alpaca market data", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Credential: ${a.credentialState.name.replace('_', ' ')}" +
+                (a.keyHint?.let { " ($it)" } ?: ""),
+            color = when (a.credentialState) {
+                CredentialState.VALID -> Green
+                CredentialState.INVALID, CredentialState.ERROR -> Red
+                else -> TextSecondary
+            },
+            fontSize = 11.sp,
+        )
+        Text("Feed: ${a.feedStatus}", color = TextSecondary, fontSize = 10.sp)
+        Text("IEX: partial-market real-time · SIP: consolidated, delayed at least 15 minutes", color = TextSecondary, fontSize = 10.sp)
+        Text("Last verification: ${a.lastVerifiedMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        if (a.verification.isNotEmpty()) {
+            val verified = a.verification.values.count { it.verified }
+            Text("Independent symbols verified: $verified/${a.verification.size}", color = if (verified == a.verification.size) Green else Yellow, fontSize = 10.sp)
+            a.verification.values.sortedBy { it.symbol }.forEach { v ->
+                Text(
+                    "${v.symbol}: ${if (v.verified) "IEX ${v.bars} bars" else "unavailable"} — ${v.message}",
+                    color = if (v.verified) TextSecondary else Yellow,
+                    fontSize = 9.sp,
+                )
+            }
+        }
     }
 }

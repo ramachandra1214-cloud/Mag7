@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mag7pulse.tracker.alpaca.AlpacaUiState
+import com.mag7pulse.tracker.alpaca.CredentialState
+import com.mag7pulse.tracker.analysis.HistoricalResearch
+import com.mag7pulse.tracker.analysis.IntradayAnalysis
+import com.mag7pulse.tracker.analysis.ResearchPeriod
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,17 +75,43 @@ fun App(vm: MainViewModel) {
     val refresh by vm.refreshState.collectAsStateWithLifecycle()
     val diagnostics by vm.diagnostics.collectAsStateWithLifecycle()
     val logs by vm.logs.collectAsStateWithLifecycle()
+    val alpaca by vm.alpacaState.collectAsStateWithLifecycle()
+    val research by vm.research.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
-    BackHandler(selected != null || showDiagnostics) {
-        if (showDiagnostics) showDiagnostics = false else selected = null
+    var showSettings by remember { mutableStateOf(false) }
+    BackHandler(selected != null || showDiagnostics || showSettings) {
+        when {
+            showSettings -> showSettings = false
+            showDiagnostics -> showDiagnostics = false
+            else -> selected = null
+        }
     }
     val selectedQuote = quotes.firstOrNull { it.symbol == selected }
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
-            showDiagnostics -> DiagnosticsScreen(diagnostics, logs, quotes) { showDiagnostics = false }
-            selectedQuote != null -> DetailScreen(selectedQuote, refresh) { selected = null }
-            else -> MainScreen(quotes, refresh, vm::refreshNow, { selected = it }, { showDiagnostics = true })
+            showSettings -> AlpacaSettingsScreen(
+                state = alpaca,
+                onSave = vm::saveAlpacaCredentials,
+                onTest = vm::testAlpacaCredentials,
+                onClear = vm::clearAlpacaCredentials,
+                onBack = { showSettings = false },
+            )
+            showDiagnostics -> DiagnosticsScreen(diagnostics, logs, quotes, alpaca) { showDiagnostics = false }
+            selectedQuote != null -> DetailScreen(
+                q = selectedQuote,
+                refresh = refresh,
+                research = research,
+                onLoadResearch = vm::loadResearch,
+                onBack = { selected = null },
+            )
+            else -> MainScreen(
+                quotes, refresh, alpaca,
+                vm::refreshNow,
+                { selected = it },
+                { showDiagnostics = true },
+                { showSettings = true },
+            )
         }
     }
 }
@@ -88,12 +120,14 @@ fun App(vm: MainViewModel) {
 fun MainScreen(
     quotes: List<Quote>,
     refresh: RefreshState,
+    alpaca: AlpacaUiState,
     onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
     onDiagnostics: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        MainHeader(onDiagnostics)
+        MainHeader(alpaca, onDiagnostics, onSettings)
         ColumnHeader()
         if (quotes.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -112,30 +146,38 @@ fun MainScreen(
 }
 
 @Composable
-fun MainHeader(onDiagnostics: () -> Unit) {
+fun MainHeader(alpaca: AlpacaUiState, onDiagnostics: () -> Unit, onSettings: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Mag 7 ", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("Pulse", color = Green, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Mag 7 ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
-        Text("8 tickers", color = TextSecondary, fontSize = 12.sp)
-        Spacer(Modifier.width(10.dp))
+        Text("11 tickers", color = TextSecondary, fontSize = 11.sp)
+        Spacer(Modifier.width(8.dp))
         Text(
-            "⚙", color = TextSecondary, fontSize = 16.sp,
-            modifier = Modifier.clip(CircleShape).clickable { onDiagnostics() }.padding(6.dp),
+            if (alpaca.credentialState == CredentialState.VALID) "ALPACA" else "ALPACA OFF",
+            color = if (alpaca.credentialState == CredentialState.VALID) Green else Yellow,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(5.dp),
+        )
+        Text(
+            "⚙", color = TextSecondary, fontSize = 15.sp,
+            modifier = Modifier.clip(CircleShape).clickable { onDiagnostics() }.padding(5.dp),
         )
     }
 }
 
 @Composable
 fun ColumnHeader() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Text("TICKER", Modifier.weight(.18f), color = TextSecondary, fontSize = 10.sp)
-        Text("PRICE", Modifier.weight(.30f), color = TextSecondary, fontSize = 10.sp)
-        Text("SIGNAL", Modifier.weight(.17f), color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.Center)
-        Text("SUP / RES", Modifier.weight(.35f), color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.End)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Text("TICKER", Modifier.weight(.13f), color = TextSecondary, fontSize = 9.sp)
+        Text("PRICE", Modifier.weight(.25f), color = TextSecondary, fontSize = 9.sp)
+        Text("SIGNAL", Modifier.weight(.12f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
+        Text("INTRADAY", Modifier.weight(.28f), color = TextSecondary, fontSize = 9.sp)
+        Text("SUP / RES", Modifier.weight(.22f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
 }
@@ -143,25 +185,60 @@ fun ColumnHeader() {
 @Composable
 fun QuoteRow(q: Quote, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(q.symbol, Modifier.weight(.18f), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.weight(.30f)) {
-            Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 10.sp, maxLines = 1) }
+        Text(q.symbol, Modifier.weight(.13f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(.25f)) {
+            Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 8.sp, maxLines = 1) }
         }
-        Box(Modifier.weight(.17f), contentAlignment = Alignment.Center) { SignalBadge(q.signal) }
-        Column(Modifier.weight(.35f), horizontalAlignment = Alignment.End) {
+        Box(Modifier.weight(.12f), contentAlignment = Alignment.Center) { SignalBadge(q.signal) }
+        IntradayCell(q.intraday, Modifier.weight(.28f))
+        Column(Modifier.weight(.22f), horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SUP ", color = TextSecondary, fontSize = 9.sp)
-                Text(if (q.support > 0.0) f2(q.support) else "—", color = Red.copy(alpha = .9f), fontSize = 12.sp)
+                Text("SUP ", color = TextSecondary, fontSize = 8.sp)
+                Text(if (q.support > 0.0) f2(q.support) else "—", color = Red.copy(alpha = .9f), fontSize = 10.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("RES ", color = TextSecondary, fontSize = 9.sp)
-                Text(if (q.resistance > 0.0) f2(q.resistance) else "—", color = Green.copy(alpha = .9f), fontSize = 12.sp)
+                Text("RES ", color = TextSecondary, fontSize = 8.sp)
+                Text(if (q.resistance > 0.0) f2(q.resistance) else "—", color = Green.copy(alpha = .9f), fontSize = 10.sp)
             }
         }
+    }
+}
+
+@Composable
+fun IntradayCell(a: IntradayAnalysis?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        if (a == null) {
+            Text("—", color = TextSecondary, fontSize = 10.sp)
+            Text("awaiting", color = TextSecondary, fontSize = 8.sp)
+            return
+        }
+        if (!a.isAvailable) {
+            Text("—", color = TextSecondary, fontSize = 10.sp)
+            Text("no data", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
+            return
+        }
+        val c = when (a.direction) {
+            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
+            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
+            else -> Yellow
+        }
+        val arrow = when (a.direction) {
+            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> "▲"
+            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> "▼"
+            else -> "●"
+        }
+        Text(
+            "$arrow ${a.change15m?.let { pct(it) } ?: "—"}",
+            color = c, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        )
+        Text(
+            a.classificationLabel,
+            color = TextSecondary, fontSize = 8.sp, maxLines = 1,
+        )
     }
 }
 
@@ -212,8 +289,16 @@ fun RefreshFooter(refresh: RefreshState, onRefresh: () -> Unit) {
 }
 
 @Composable
-fun DetailScreen(q: Quote, refresh: RefreshState, onBack: () -> Unit) {
+fun DetailScreen(
+    q: Quote,
+    refresh: RefreshState,
+    research: Map<String, ResearchUiState>,
+    onLoadResearch: (String, ResearchPeriod) -> Unit,
+    onBack: () -> Unit,
+) {
     val updated = refresh.lastSuccessMillis.takeIf { it > 0L } ?: q.displayTimestampMillis
+    var period by remember { mutableStateOf(ResearchPeriod.D14) }
+    LaunchedEffect(q.symbol, period) { onLoadResearch(q.symbol, period) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp)) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(vertical = 4.dp))
         Spacer(Modifier.height(10.dp))
@@ -236,12 +321,132 @@ fun DetailScreen(q: Quote, refresh: RefreshState, onBack: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         AnalysisSection(q.analysis)
         Spacer(Modifier.height(18.dp))
+        IntradaySection(q.intraday)
+        Spacer(Modifier.height(18.dp))
+        ResearchSection(
+            symbol = q.symbol,
+            period = period,
+            onPeriod = { period = it },
+            state = research[researchKey(q.symbol, period)],
+        )
+        Spacer(Modifier.height(18.dp))
         Text(
             "Signal uses the regular-session price only. Support is the previous completed trading day's Low; " +
                 "resistance is its High. Extended-hours prices never change the signal. " +
-                "Confidence is a heuristic score, not a probability. Informational only; not financial advice.",
+                "Confidence is a heuristic score, not a probability. Informational only; not financial advice. " +
+                "Intraday classifications are descriptive research outputs, not predictions or options instructions.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
+    }
+}
+
+@Composable
+fun IntradaySection(a: IntradayAnalysis?) {
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(14.dp)) {
+        Text("INTRADAY INTELLIGENCE", color = TextSecondary, fontSize = 9.sp)
+        Spacer(Modifier.height(5.dp))
+        if (a == null) {
+            Text("Awaiting Alpaca IEX data", color = Yellow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("Configure Alpaca credentials in the ALPACA settings screen. The daily signal is unchanged.", color = TextSecondary, fontSize = 10.sp)
+            return
+        }
+        Text(a.classificationLabel, color = when (a.direction) {
+            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
+            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
+            else -> Yellow
+        }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("${a.directionLabel} · ${a.feedLabel}", color = TextSecondary, fontSize = 10.sp)
+        if (a.flags.isNotEmpty()) Text(a.flagsLabel, color = Yellow, fontSize = 9.sp)
+        Text(
+            if (a.timeframeConflict) "TIMEFRAME CONFLICT — ${a.timeframeSummary}; primary metrics use ${a.usedTimeframe?.label ?: "—"}"
+            else "Timeframes: ${a.timeframeSummary}",
+            color = if (a.timeframeConflict) Yellow else TextSecondary,
+            fontSize = 9.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniMetric("5m", a.change5m, Modifier.weight(1f))
+            MiniMetric("10m", a.change10m, Modifier.weight(1f))
+            MiniMetric("15m", a.change15m, Modifier.weight(1f))
+            MiniMetric("30m", a.change30m, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("EMA9 ${a.ema9?.let { f2(it) } ?: "—"} · EMA20 ${a.ema20?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("RSI ${a.rsi?.let { f2(it) } ?: "—"} · VWAP ${a.sessionVwap?.let { f2(it) } ?: "—"} · RelVol ${a.relativeVolume?.let { String.format(Locale.US, "%.2fx", it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("ATR ${a.atrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · Freshness ${a.freshnessMillis?.let { "${it / 1000}s" } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("Completed ${a.completedBars} ${a.usedTimeframe?.label ?: "—"} bars · ${a.availableTimeframes.joinToString("/")} available", color = TextSecondary, fontSize = 9.sp)
+        if (a.provisional) Text("PROVISIONAL — current candle is incomplete and excluded from the confirmed classification", color = Yellow, fontSize = 9.sp)
+        Spacer(Modifier.height(6.dp))
+        a.reasons.take(6).forEach { Text("• $it", color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp) }
+        if (a.missingTimeframes.isNotEmpty()) Text("Missing: ${a.missingTimeframes.joinToString(", ")}", color = TextSecondary, fontSize = 9.sp)
+    }
+}
+
+@Composable
+fun MiniMetric(label: String, value: Double?, modifier: Modifier = Modifier) {
+    Column(modifier.background(Bg, RoundedCornerShape(6.dp)).padding(6.dp)) {
+        Text(label, color = TextSecondary, fontSize = 8.sp)
+        Text(value?.let { pct(it) } ?: "—", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun ResearchSection(symbol: String, period: ResearchPeriod, onPeriod: (ResearchPeriod) -> Unit, state: ResearchUiState?) {
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(14.dp)) {
+        Text("HISTORICAL RESEARCH · $symbol", color = TextSecondary, fontSize = 9.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResearchTab("14D", period == ResearchPeriod.D14) { onPeriod(ResearchPeriod.D14) }
+            ResearchTab("30D", period == ResearchPeriod.D30) { onPeriod(ResearchPeriod.D30) }
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            state == null || state.loading -> Text("Loading Alpaca SIP history…", color = TextSecondary, fontSize = 11.sp)
+            state.error != null -> Text(state.error, color = Yellow, fontSize = 11.sp)
+            state.research == null -> Text("No research data", color = TextSecondary, fontSize = 11.sp)
+            else -> ResearchBody(state.research)
+        }
+    }
+}
+
+@Composable
+fun ResearchTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Bg else TextPrimary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Green else Divider)
+            .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 7.dp),
+    )
+}
+
+@Composable
+fun ResearchBody(r: HistoricalResearch) {
+    Text("${r.period.label} · ${r.actualRange} · ${r.sampleLabel}", color = TextSecondary, fontSize = 10.sp)
+    Text("${r.feedLabel} · ${r.barsUsed} bars", color = TextSecondary, fontSize = 9.sp)
+    if (r.insufficientSample) Text("INSUFFICIENT SAMPLE — no gaps filled", color = Yellow, fontSize = 9.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MiniValue("Volatility", r.historicalVolatilityPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—", Modifier.weight(1f))
+        MiniValue("Avg range", r.averageDailyRangePercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—", Modifier.weight(1f))
+        MiniValue("Reversals", r.reversalFrequencyPercent?.let { String.format(Locale.US, "%.0f%%", it) } ?: "—", Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(6.dp))
+    Text("Avg up ${r.averageUpMovePercent?.let { pct(it) } ?: "—"} · Avg down ${r.averageDownMovePercent?.let { pct(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Text("Max up ${r.maximumUpMovePercent?.let { pct(it) } ?: "—"} · Max down ${r.maximumDownMovePercent?.let { pct(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Text("Avg absolute 30m ${r.averageAbsoluteMovePercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · ${r.reversalSessions}/${r.reversalSampleSessions} reversal sessions", color = TextSecondary, fontSize = 10.sp)
+    Text("Support ${r.support?.let { f2(it) } ?: "—"} · Resistance ${r.resistance?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Spacer(Modifier.height(4.dp))
+    Text("Descriptive statistics only; not a forecast or price target. No options instructions.", color = TextSecondary, fontSize = 9.sp)
+}
+
+@Composable
+fun MiniValue(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.background(Bg, RoundedCornerShape(6.dp)).padding(6.dp)) {
+        Text(label, color = TextSecondary, fontSize = 8.sp)
+        Text(value, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 

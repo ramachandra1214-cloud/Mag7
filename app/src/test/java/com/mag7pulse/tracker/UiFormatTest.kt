@@ -25,7 +25,9 @@ class UiFormatTest {
 
     @Test fun qualityLabelsAreHonest() {
         val base = PriceSnapshot(TradingSession.REGULAR, 100.0, null, 1L, Sources.YAHOO, DataQuality.DELAYED)
+        assertEquals("LIVE", base.copy(quality = DataQuality.REALTIME).qualityLabel)
         assertEquals("DELAYED", base.qualityLabel)
+        assertEquals("MOCK DATA", base.copy(quality = DataQuality.MOCK).qualityLabel)
         assertEquals("STALE", base.copy(quality = DataQuality.STALE).qualityLabel)
         assertEquals("NOT AVAILABLE", base.copy(quality = DataQuality.UNAVAILABLE).qualityLabel)
     }
@@ -58,10 +60,10 @@ class UiFormatTest {
         assertFalse(line.contains("NOT AVAILABLE"))
     }
 
-    @Test fun eightTickersAreExact() {
-        assertEquals(8, TICKERS.size)
+    @Test fun elevenTickersAreExact() {
+        assertEquals(11, TICKERS.size)
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "VEEV", "GLD", "SLV"),
             TICKERS.map { it.symbol },
         )
         assertEquals(TICKERS.size, TICKERS.map { it.symbol }.distinct().size)
