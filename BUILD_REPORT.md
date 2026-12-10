@@ -79,7 +79,7 @@ BUILD SUCCESSFUL
 Default offline suite:
 
 ```text
-95 tests, 0 failures, 0 errors, 2 skipped
+96 tests, 0 failures, 0 errors, 2 skipped
 ```
 
 The two skipped tests are opt-in network tests:

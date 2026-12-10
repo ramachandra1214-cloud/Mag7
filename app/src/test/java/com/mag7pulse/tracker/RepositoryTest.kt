@@ -152,6 +152,15 @@ class RepositoryTest {
         assertTrue(q.warnings.isNotEmpty())
     }
 
+    @Test fun buildQuoteCarriesDailyChartSeries() {
+        val daily = TestData.series(Timeframe.DAILY, 80, now = now)
+        val q = Repository.buildQuote(
+            Ticker("AAPL", "Apple", 230.0), null, null, null, daily = daily, now = now,
+        )
+        assertEquals(60, q.sparkline.size)
+        assertEquals(daily.candles.last().close, q.sparkline.last(), 1e-9)
+    }
+
     @Test fun extendedLineHidesUnavailableSessions() {
         val q = Quote(
             "AAPL", "Apple", 150.0, 149.0, 151.0, 148.0, 145.0, 144.0, 149.0, null, Sources.YAHOO,

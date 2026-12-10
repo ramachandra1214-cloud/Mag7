@@ -15,7 +15,7 @@ Plugin 8.5.2, Kotlin 1.9.24, Android SDK platform 34, build-tools 34.0.0.
 
 ```text
 BUILD SUCCESSFUL
-95 tests, 0 failures, 0 errors, 2 skipped
+96 tests, 0 failures, 0 errors, 2 skipped
 ```
 
 The two skipped tests are opt-in network tests:
@@ -35,11 +35,11 @@ unless `MAG7_LIVE_TEST=1` or `MAG7_BACKTEST=1` is set.
 | `MarketDataValidatorTest` | 8 | 0 | 0 | 0 |
 | `NotifierTest` | 4 | 0 | 0 | 0 |
 | `RefreshControllerTest` | 6 | 0 | 0 | 0 |
-| `RepositoryTest` | 15 | 0 | 0 | 0 |
+| `RepositoryTest` | 16 | 0 | 0 | 0 |
 | `SessionClockTest` | 7 | 0 | 0 | 0 |
 | `SignalTest` | 8 | 0 | 0 | 0 |
 | `UiFormatTest` | 8 | 0 | 0 | 0 |
-| **Total** | **95** | **0** | **0** | **2** |
+| **Total** | **96** | **0** | **0** | **2** |
 
 ## Verified behaviour
 
@@ -102,6 +102,7 @@ unless `MAG7_LIVE_TEST=1` or `MAG7_BACKTEST=1` is set.
 - Yahoo daily previous completed day.
 - Yahoo candle series parsing.
 - Price and percentage formatting, signal colors, quality labels.
+- Detail chart series carries the last 60 completed daily closes.
 - Notifications only on a new CALL/PUT transition; no first-sight or duplicate
   notification.
 
