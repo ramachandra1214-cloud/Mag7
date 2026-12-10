@@ -21,11 +21,12 @@ object SupportResistanceAnalyzer {
         val nearestResistance = resistanceCandidates.firstOrNull()
         val atr = daily?.let { TechnicalIndicatorCalculator.atr(it, config.atrPeriod).lastOrNull { v -> v != null } }
         val breakout = price > prevHigh
-        val failedBreakout = daily?.takeLast(3)?.any { it.high > prevHigh && it.close < prevHigh } == true
+        val failedBreakout = daily?.takeLast(config.failedBreakoutLookback.coerceAtLeast(1))
+            ?.any { it.high > prevHigh && it.close < prevHigh } == true
         val opposingDistanceAtr = when {
-            breakout && nearestResistance != null && atr != null && atr > 0.0 ->
+            nearestResistance != null && atr != null && atr > 0.0 && nearestResistance > price ->
                 (nearestResistance - price) / atr
-            !breakout && price < prevLow && nearestSupport != null && atr != null && atr > 0.0 ->
+            nearestSupport != null && atr != null && atr > 0.0 && nearestSupport < price ->
                 (price - nearestSupport) / atr
             else -> null
         }

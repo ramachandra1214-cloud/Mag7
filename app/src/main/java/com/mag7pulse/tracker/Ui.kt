@@ -77,7 +77,7 @@ fun App(vm: MainViewModel) {
     val selectedQuote = quotes.firstOrNull { it.symbol == selected }
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
-            showDiagnostics -> DiagnosticsScreen(diagnostics, logs) { showDiagnostics = false }
+            showDiagnostics -> DiagnosticsScreen(diagnostics, logs, quotes) { showDiagnostics = false }
             selectedQuote != null -> DetailScreen(selectedQuote, refresh) { selected = null }
             else -> MainScreen(quotes, refresh, vm::refreshNow, { selected = it }, { showDiagnostics = true })
         }

@@ -1,4 +1,4 @@
-# Mag 7 Pulse 1.2 — Build Report
+# Mag 7 Pulse 1.3 — Build Report
 
 Date: 2026-12-10
 Repository: https://github.com/ramachandra1214-cloud/Mag7
@@ -7,7 +7,8 @@ Package: `com.mag7pulse.tracker`
 
 ## Result
 
-**The debug APK builds successfully and the default unit test suite passes.**
+**The v1.3 debug APK builds successfully and the default unit test suite
+passes.**
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
@@ -16,20 +17,21 @@ app/build/outputs/apk/debug/app-debug.apk
 | Property | Value |
 |---|---|
 | Package name | `com.mag7pulse.tracker` |
-| Version | **1.2** (versionCode **3**) |
+| Version | **1.3** (versionCode **4**) |
 | minSdk | 26 |
 | targetSdk | 34 |
 | compileSdk | 34 |
-| APK size | 8,637,337 bytes |
-| SHA-256 | `8e0807553881186bd0579d98594a775173b2b876635d17dd417bf4aaf760ce87` |
+| APK size | 8,530,351 bytes |
+| SHA-256 | `9c877771e866fbf8c1bf18b4e2878c20cda137a17afc78a703b6415e710fe5ac` |
 | Signature | APK Signature Scheme v2, Android Debug key |
+| Project ZIP | `Mag7Pulse-Android-v1.3-Project.zip` (390 KB) |
 | Launch activity | `com.mag7pulse.tracker.MainActivity` |
 | App label | Mag 7 Pulse |
 
 `aapt dump badging` confirmed:
 
 ```text
-package: name='com.mag7pulse.tracker' versionCode='3' versionName='1.2'
+package: name='com.mag7pulse.tracker' versionCode='4' versionName='1.3'
 sdkVersion:'26'
 targetSdkVersion:'34'
 ```
@@ -41,8 +43,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 Number of signers: 1
 ```
 
-No API key, token or credential is embedded. Alpaca and the optional API-key
-setup were removed in 1.2.
+No API key, token or credential is embedded. Yahoo and Stooq only.
 
 ## Build environment
 
@@ -79,144 +80,93 @@ BUILD SUCCESSFUL
 Default offline suite:
 
 ```text
-96 tests, 0 failures, 0 errors, 2 skipped
+105 tests, 0 failures, 0 errors, 5 skipped
 ```
 
-The two skipped tests are opt-in network tests:
-`LiveProviderIntegrationTest` and `BacktestIntegrationTest`.
+The five skipped tests are opt-in network/data tests:
+`LiveProviderIntegrationTest`, `BacktestIntegrationTest`,
+`EngineAuditIntegrationTest` (2 tests) and
+`PolicyValidationIntegrationTest`.
 
 Additional runs:
 
-- `MAG7_LIVE_TEST=1` live provider test: **passed** with real Yahoo data for
-  all eight tickers.
-- `MAG7_BACKTEST=1` real-data backtest: **passed** and produced the results in
-  `BACKTEST.md`.
+- `MAG7_LIVE_TEST=1`: **passed** with real Yahoo data for all eight tickers.
+- `MAG7_BACKTEST=1`: **passed**; daily-only results are in `BACKTEST.md`.
+- `MAG7_AUDIT=1`: **passed**; actual rejection counts are in `SIGNAL_AUDIT.md`.
+- `MAG7_POLICY=1`: **passed**; chronological train/validation/test results are
+  in `BACKTEST.md` and `SIGNAL_AUDIT.md`.
 - No physical Android device or emulator was attached.
 
 Full evidence: `TEST_RESULTS.md`.
 
-## What changed in 1.2
+## What changed in 1.3
 
-### Muse-style UI
+### Signal diagnostics
 
-- Replaced the cluttered v1.1 screen with a minimal dark layout:
-  Ticker, Price, Signal, Sup/Res.
-- No source, API status, warnings or technical messages on the main screen.
-- Extended-hours values appear only as one small line under the price, only
-  when the provider returned a valid timestamped value.
-- Unavailable sessions are hidden; no `NOT AVAILABLE` text on the main screen.
-- Bottom bar contains only the refresh icon and `Updated h:mm AM/PM`.
-- Manual refresh uses a spinner, refreshes all eight tickers and ignores
-  overlapping taps.
-- Automatic foreground refresh remains every 30 seconds.
-- Detail screen shows ticker, large regular price, a Canvas price chart of the
-  last 60 completed daily closes, signal, support/resistance, available
-  extended prices, last successful update and analysis.
-- Diagnostics screen is reachable from the small gear action.
+- `DecisionDiagnostics` records candidate direction, basis, every policy check,
+  all rejection reasons and applied thresholds.
+- Every WAIT now exposes all failed checks, not just the first one.
+- Detail screen shows the full decision diagnostics.
+- Diagnostics screen shows the latest candidate and failed checks for all eight
+  tickers, plus the current thresholds.
+- Main screen remains the clean Muse layout.
 
-### Alpaca removal
+### Root-cause audit
 
-- Deleted `AlpacaStreamClient`, `AlpacaCredentials`, `MarketDataMerger` and
-  their tests.
-- Removed OkHttp and MockWebServer dependencies.
-- Removed API-key UI and credential storage.
-- Yahoo and Stooq only.
-- No live Alpaca connection or account exists.
-
-### Extended-hours data
-
-- Yahoo chart data is fetched independently of the Stooq regular quote.
-- `includePrePost=true` provides pre-market and after-hours bars.
-- Overnight is accepted only from a real 1-minute bar timestamped 20:00–04:00
-  America/New_York and no older than 18 hours.
-- Yahoo `hasPrePostMarketData=false` hides extended values.
-- Stooq regular + Yahoo extended is covered by a unit test.
-- Extended prices never affect the signal.
-
-### Diagnostics and structured logging
-
-- Per-ticker Pending/Fetching/Success/Failed.
-- Last regular and extended success times.
-- Provider used for regular and extended data.
-- Provider timestamps.
-- Fetch duration.
-- Overall refresh start, finish, duration, success/failure counts and last
-  successful full refresh.
-- Current refreshing and automatic-refresh active flags.
-- Sanitized error categories/messages and bounded structured logs.
-- No credentials or request headers are logged.
-
-### Multi-factor signal engine
-
-- New `analysis/` package with separate validator, indicator calculator, trend,
-  momentum, volume, volatility, support/resistance, regime, scoring, decision
-  and explanation components.
-- Daily, 1-hour, 15-minute and 5-minute completed candles.
-- EMA 9/20/50/200, ADX/+DI/-DI, RSI 14, MACD, ROC, ATR, Bollinger, relative
-  volume, VWAP, swing points and ATR-distance levels.
-- Configurable weights and thresholds in `AnalysisConfig`/`FactorWeights`.
-- CALL/PUT require price beyond the previous completed day's High/Low plus
-  trend, momentum, volume and data-quality confirmation.
-- Sideways, high volatility, conflicts, missing volume, stale/invalid data and
-  low confidence produce WAIT.
-- Confidence is explicitly documented as a heuristic score, not a probability.
-- Previous-day High/Low remain visible as support/resistance.
+- Candidate frequency was not the bottleneck: 1,127/2,000 daily-only bars and
+  270/472 full four-timeframe decision points had a price outside the previous
+  day's range.
+- The daily-only v1.2 test made volume look dominant (924 failures), but with
+  the real 15-minute input volume failed only 19 times.
+- The full-engine blockers were distance to opposing level (238 failures),
+  confidence (132), daily trend conflict (88) and regime (57).
+- The confidence formula double-counts the score difference; this is documented
+  but not changed without out-of-sample support.
+- The failed-breakout lookback was reduced from three daily bars to one. This is
+  a logic correction, not a threshold reduction.
 
 ### Backtesting
 
-- Chronological `BacktestEngine`.
-- No future candles in the signal path; a future-candle mutation test verifies
-  earlier trades are unchanged.
-- Commission 5 bps + slippage 2 bps.
-- Metrics: accuracy, CALL/PUT precision and recall, false-signal rate,
-  frequency, return, drawdown, Sharpe and average trade.
-- Compared with the simple previous-day High/Low baseline.
-- Real-data results are in `BACKTEST.md`; they do not establish accuracy or
-  superiority. The enhanced out-of-sample sample was too small.
+- Added `BacktestEngine.runMultiTimeframe(...)` with daily + 1h + 15m + 5m real
+  history, aligned timestamps, no future bars and historical intraday clocks.
+- Added `BacktestDiagnostics` with candidate counts and per-check failures.
+- Added chronological train/validation/test comparison and per-ticker results.
+- Added the `allowNonBreakoutDirectional` experiment. It is disabled by default
+  because the out-of-sample result did not support it.
+- No thresholds were lowered to manufacture signals.
 
-## Live provider evidence
+### Preserved from 1.2
 
-`MAG7_LIVE_TEST=1` passed all eight tickers with real Yahoo data on
-2026-12-10. Yahoo regular, pre-market and after-hours values were returned.
-Overnight was null at the test time because no valid 20:00–04:00 ET bar was
-available. Stooq was unavailable from the build network and was correctly
-reported as a warning.
+- Muse-style main screen.
+- Yahoo and Stooq only.
+- Eight tickers only.
+- Extended-hours prices isolated from the signal.
+- 30-second foreground refresh, WorkManager background check and notifications.
+- Diagnostics and structured logging.
+- Detail screen and price chart.
+- No paid services or credentials.
 
-The live run happened outside regular market hours. Intraday 5m/15m candles
-were stale, so the intraday factor was marked unavailable and the engine
-returned WAIT. This is the intended safe behavior, not a fabricated signal.
+## Root-cause summary
 
-## APK installation verification
+The low v1.2 signal frequency was the product of a long AND chain, not a lack of
+breakout candidates. The daily-only test misidentified volume because it lacked
+the 15-minute volume series. The corrected four-timeframe test shows distance,
+confidence, daily-trend conflict and regime as the largest blockers. The
+out-of-sample sample is too small and too weak to justify loosening thresholds.
+See `SIGNAL_AUDIT.md`.
 
-The APK was inspected with `aapt`, `apksigner` and `unzip`.
+## Release
 
-No physical Android phone or emulator was attached to this environment.
-**Installation on hardware was not tested.** The command for a connected
-device is:
+- Tag: `mag7-pulse-v1.3-debug`
+- Release: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.3-debug
+- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/app-debug.apk
+- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/Mag7Pulse-Android-v1.3-Project.zip
 
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+v1.0, v1.1 and v1.2 releases are preserved. The original
+`Mag7Pulse-Android-Complete.zip` and `BUILD_REPORT.pdf` remain in the repository.
 
-## Release handling
+## Physical device
 
-- v1.0 and v1.1 releases and their assets are preserved.
-- v1.2 is a separate prerelease: `mag7-pulse-v1.2-debug`.
-- Assets: debug APK, complete project ZIP, `BUILD_REPORT.md`, `TEST_RESULTS.md`,
-  `SIGNAL_ENGINE.md`, `BACKTEST.md`.
-- The original `Mag7Pulse-Android-Complete.zip` and `BUILD_REPORT.pdf` remain
-  in the repository.
-
-## Known limitations
-
-- Yahoo and Stooq are free, unofficial, delayed sources with no SLA.
-- Stooq live was blocked from the build network.
-- Intraday factors are unavailable outside market hours when the last
-  intraday candle is stale; the engine returns WAIT.
-- Overnight data is hidden unless Yahoo returns a real bar in the 20:00–04:00
-  ET window.
-- The enhanced engine's real-data out-of-sample sample was too small to claim
-  accuracy or improvement over the baseline.
-- No paid service, subscription, hosting or backend is used.
-- This is a personal, non-commercial build; provider terms may require a
-  commercial/display licence if redistributed.
+No device or emulator was attached. `adb devices` showed no device. Physical
+installation was **not** tested. The APK was inspected with `aapt`, `apksigner`
+and `unzip`.

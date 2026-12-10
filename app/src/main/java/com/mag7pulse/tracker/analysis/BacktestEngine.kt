@@ -1,7 +1,9 @@
 package com.mag7pulse.tracker.analysis
 
 import com.mag7pulse.tracker.Signal
-import kotlin.math.abs
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.math.sqrt
 
 data class BacktestConfig(
@@ -50,6 +52,18 @@ data class BacktestMetrics(
     val averageTradePct: Double,
 )
 
+/** Counts are for bars where price was outside the previous-day range, unless stated otherwise. */
+data class BacktestDiagnostics(
+    val ticker: String,
+    val barsEvaluated: Int,
+    val candidateBullish: Int,
+    val candidateBearish: Int,
+    val candidateNone: Int,
+    val checkFailures: Map<String, Int>,
+    val checkLabels: Map<String, String>,
+    val timeframeCoverage: Map<String, Int>,
+)
+
 data class BacktestResult(
     val ticker: String,
     val enhanced: BacktestMetrics,
@@ -58,29 +72,72 @@ data class BacktestResult(
     val baselineTrades: List<BacktestTrade>,
     val testStartIndex: Int,
     val testEndIndex: Int,
+    val enhancedDiagnostics: BacktestDiagnostics,
+    val timeframeMode: String = "daily-only",
 )
 
 object BacktestEngine {
+    private val NY = ZoneId.of("America/New_York")
+
     fun run(
         ticker: String,
         daily: List<Candle>,
         config: BacktestConfig = BacktestConfig(),
         evaluationStartIndex: Int? = null,
         evaluationEndIndex: Int? = null,
+    ): BacktestResult = runInternal(
+        ticker, daily, null, null, null, config, evaluationStartIndex, evaluationEndIndex, "daily-only",
+    )
+
+    /**
+     * Supplies the same four timeframe inputs as the live engine. Intraday
+     * series must already be real historical data; no bars are synthesized.
+     */
+    fun runMultiTimeframe(
+        ticker: String,
+        daily: List<Candle>,
+        hourly: List<Candle>,
+        m15: List<Candle>,
+        m5: List<Candle>,
+        config: BacktestConfig = BacktestConfig(),
+        evaluationStartIndex: Int? = null,
+        evaluationEndIndex: Int? = null,
+    ): BacktestResult = runInternal(
+        ticker, daily, hourly, m15, m5, config, evaluationStartIndex, evaluationEndIndex, "daily+h1+15m+5m",
+    )
+
+    private fun runInternal(
+        ticker: String,
+        daily: List<Candle>,
+        hourly: List<Candle>?,
+        m15: List<Candle>?,
+        m5: List<Candle>?,
+        config: BacktestConfig,
+        evaluationStartIndex: Int?,
+        evaluationEndIndex: Int?,
+        timeframeMode: String,
     ): BacktestResult {
         require(daily.size > config.warmupBars + 2) { "Not enough daily candles for backtest" }
         val ordered = daily.sortedBy { it.startMillis }
+        val h1 = hourly?.sortedBy { it.startMillis }
+        val q15 = m15?.sortedBy { it.startMillis }
+        val q5 = m5?.sortedBy { it.startMillis }
         val start = (evaluationStartIndex ?: (ordered.size * 0.8).toInt()).coerceAtLeast(config.warmupBars)
         val end = (evaluationEndIndex ?: (ordered.size - 1)).coerceAtMost(ordered.size - 2)
         require(end > start) { "Evaluation range is empty" }
         val enhanced = mutableListOf<BacktestTrade>()
         val baseline = mutableListOf<BacktestTrade>()
+        val candidates = mutableMapOf("BULLISH" to 0, "BEARISH" to 0, "NONE" to 0)
+        val failures = mutableMapOf<String, Int>()
+        val labels = mutableMapOf<String, String>()
+        val coverage = mutableMapOf("daily" to 0, "h1" to 0, "m15" to 0, "m5" to 0)
+
         for (i in start..end) {
             val prefix = ordered.subList(0, i + 1)
             val candle = ordered[i]
             val prev = ordered[i - 1]
-            val next = ordered[i + 1]
             val now = candle.startMillis + Timeframe.DAILY.durationMillis
+            val dayEnd = sessionClose(candle)
             val input = AnalysisInput(
                 symbol = ticker,
                 nowMillis = now,
@@ -89,13 +146,29 @@ object BacktestEngine {
                 previousDayHigh = prev.high,
                 previousDayLow = prev.low,
                 daily = CandleSeries(Timeframe.DAILY, prefix),
-                hourly = null,
-                m15 = null,
-                m5 = null,
-                regularTimestampMillis = now,
+                hourly = slice(h1, dayEnd, Timeframe.H1),
+                m15 = slice(q15, dayEnd, Timeframe.M15),
+                m5 = slice(q5, dayEnd, Timeframe.M5),
+                regularTimestampMillis = dayEnd,
+                intradayNowMillis = if (h1 != null || q15 != null || q5 != null) dayEnd else null,
             )
             val analysis = MarketAnalysisEngine.analyze(input, config.analysisConfig)
-            val nextReturn = if (candle.close > 0.0) (next.close - candle.close) / candle.close else 0.0
+            val dd = analysis.decisionDiagnostics
+            if (dd != null) {
+                candidates[dd.candidate] = (candidates[dd.candidate] ?: 0) + 1
+                if (dd.candidate != "NONE") {
+                    dd.failedChecks.forEach {
+                        failures[it.id] = (failures[it.id] ?: 0) + 1
+                        labels[it.id] = it.label
+                    }
+                }
+            }
+            if (analysis.trend?.daily?.available == true) coverage["daily"] = coverage.getValue("daily") + 1
+            if (analysis.trend?.hourly?.available == true) coverage["h1"] = coverage.getValue("h1") + 1
+            if (analysis.trend?.m15?.available == true) coverage["m15"] = coverage.getValue("m15") + 1
+            if (analysis.trend?.m5?.available == true) coverage["m5"] = coverage.getValue("m5") + 1
+
+            val nextReturn = if (candle.close > 0.0) (ordered[i + 1].close - candle.close) / candle.close else 0.0
             val cost = (config.commissionBps + config.slippageBps) / 10_000.0
             if (analysis.signal == Signal.CALL || analysis.signal == Signal.PUT) {
                 val direction = if (analysis.signal == Signal.CALL) 1.0 else -1.0
@@ -115,7 +188,24 @@ object BacktestEngine {
         }
         val enhancedMetrics = metrics(ticker, enhanced, end - start + 1, ordered, start, end)
         val baselineMetrics = metrics(ticker, baseline, end - start + 1, ordered, start, end)
-        return BacktestResult(ticker, enhancedMetrics, baselineMetrics, enhanced, baseline, start, end)
+        val diagnostics = BacktestDiagnostics(
+            ticker, end - start + 1, candidates.getValue("BULLISH"), candidates.getValue("BEARISH"),
+            candidates.getValue("NONE"), failures.toSortedMap(), labels, coverage,
+        )
+        return BacktestResult(
+            ticker, enhancedMetrics, baselineMetrics, enhanced, baseline, start, end, diagnostics, timeframeMode,
+        )
+    }
+
+    private fun sessionClose(candle: Candle): Long {
+        val date = Instant.ofEpochMilli(candle.startMillis).atZone(NY).toLocalDate()
+        return date.atTime(LocalTime.of(16, 0)).atZone(NY).toInstant().toEpochMilli()
+    }
+
+    private fun slice(candles: List<Candle>?, dayEnd: Long, timeframe: Timeframe): CandleSeries? {
+        if (candles == null) return null
+        val part = candles.takeWhile { it.startMillis < dayEnd }
+        return part.takeIf { it.isNotEmpty() }?.let { CandleSeries(timeframe, it) }
     }
 
     private fun metrics(

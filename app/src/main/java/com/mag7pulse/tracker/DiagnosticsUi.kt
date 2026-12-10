@@ -67,6 +67,23 @@ fun AnalysisSection(a: SignalAnalysis?) {
         a.reasonsAgainst.forEach { Text("• $it", color = TextSecondary, fontSize = 11.sp, lineHeight = 16.sp) }
         Spacer(Modifier.height(8.dp))
     }
+    val dd = a.decisionDiagnostics
+    if (dd != null) {
+        Spacer(Modifier.height(12.dp))
+        Text("Decision diagnostics", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Candidate: ${dd.candidate} • basis: ${dd.basis} • failed checks: ${dd.failedChecks.size}", color = TextSecondary, fontSize = 11.sp)
+        dd.checks.forEach { c ->
+            Text(
+                "${if (c.passed) "✓" else "✕"} ${c.label}: ${c.detail}",
+                color = if (c.passed) TextSecondary else Yellow,
+                fontSize = 10.sp, lineHeight = 14.sp,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Applied thresholds", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        dd.appliedThresholds.forEach { Text("• $it", color = TextSecondary, fontSize = 10.sp) }
+    }
+    Spacer(Modifier.height(12.dp))
     Text("Factor scores (bullish / bearish)", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     a.factorScores.forEach { f ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -89,7 +106,12 @@ fun ScoreCard(label: String, value: String, color: Color, modifier: Modifier = M
 }
 
 @Composable
-fun DiagnosticsScreen(diag: RefreshDiagnostics, logs: List<LogEntry>, onBack: () -> Unit) {
+fun DiagnosticsScreen(
+    diag: RefreshDiagnostics,
+    logs: List<LogEntry>,
+    quotes: List<Quote>,
+    onBack: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -131,6 +153,36 @@ fun DiagnosticsScreen(diag: RefreshDiagnostics, logs: List<LogEntry>, onBack: ()
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Signal decision diagnostics", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text("Candidate and failed policy checks from the latest analysis", color = TextSecondary, fontSize = 10.sp)
+        quotes.forEach { q ->
+            val dd = q.analysis?.decisionDiagnostics
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(q.symbol, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(q.signal.name, color = sigColor(q.signal), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                if (dd == null) {
+                    Text("Decision diagnostics unavailable", color = TextSecondary, fontSize = 10.sp)
+                } else {
+                    Text("Candidate ${dd.candidate} • basis ${dd.basis} • failed ${dd.failedChecks.size}", color = TextSecondary, fontSize = 10.sp)
+                    if (dd.failedChecks.isEmpty()) {
+                        Text("All policy checks passed", color = Green, fontSize = 10.sp)
+                    } else {
+                        dd.failedChecks.forEach { c ->
+                            Text("✕ ${c.label}: ${c.detail}", color = Yellow, fontSize = 10.sp, lineHeight = 14.sp)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+        }
+        quotes.firstOrNull()?.analysis?.decisionDiagnostics?.appliedThresholds?.let { thresholds ->
+            Spacer(Modifier.height(8.dp))
+            Text("Applied thresholds (current policy)", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            thresholds.forEach { Text("• $it", color = TextSecondary, fontSize = 10.sp) }
         }
         Spacer(Modifier.height(14.dp))
         Text("Recent structured log", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)

@@ -62,6 +62,10 @@ data class AnalysisConfig(
     val requireMomentumConfirmation: Boolean = true,
     val minTimeframesForDirectional: Int = 2,
     val allowDailyOnly: Boolean = false,
+    /** Number of most recent daily bars checked for a failed breakout. */
+    val failedBreakoutLookback: Int = 1,
+    /** Allow a trend/momentum/structure setup when price is inside the prior-day range. */
+    val allowNonBreakoutDirectional: Boolean = false,
     val weights: FactorWeights = FactorWeights(),
 ) {
     init {
@@ -186,6 +190,23 @@ data class ScoringResult(
     val unavailableFactors: List<String>,
 )
 
+data class DecisionCheck(
+    val id: String,
+    val label: String,
+    val passed: Boolean,
+    val detail: String,
+)
+
+data class DecisionDiagnostics(
+    val candidate: String,
+    val basis: String,
+    val checks: List<DecisionCheck>,
+    val rejectionReasons: List<String>,
+    val appliedThresholds: List<String>,
+) {
+    val failedChecks: List<DecisionCheck> get() = checks.filter { !it.passed }
+}
+
 data class AnalysisInput(
     val symbol: String,
     val nowMillis: Long,
@@ -198,6 +219,8 @@ data class AnalysisInput(
     val m15: CandleSeries?,
     val m5: CandleSeries?,
     val regularTimestampMillis: Long?,
+    /** Optional historical clock for intraday validation; production leaves it null. */
+    val intradayNowMillis: Long? = null,
 )
 
 data class SignalAnalysis(
@@ -225,6 +248,7 @@ data class SignalAnalysis(
     val volatility: VolatilityAnalysis? = null,
     val levels: SupportResistanceAnalysis? = null,
     val regimeAnalysis: MarketRegimeAnalysis? = null,
+    val decisionDiagnostics: DecisionDiagnostics? = null,
 ) {
     val isDirectional: Boolean get() = signal == Signal.CALL || signal == Signal.PUT
 }

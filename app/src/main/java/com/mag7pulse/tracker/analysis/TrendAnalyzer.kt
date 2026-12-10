@@ -10,12 +10,15 @@ internal fun completedSeries(series: CandleSeries?, now: Long, minBars: Int): Ca
 
 internal fun clamp(v: Double) = v.coerceIn(0.0, 100.0)
 
+internal fun analysisNow(input: AnalysisInput, timeframe: Timeframe): Long =
+    if (timeframe == Timeframe.DAILY) input.nowMillis else input.intradayNowMillis ?: input.nowMillis
+
 object TrendAnalyzer {
     fun analyze(input: AnalysisInput, config: AnalysisConfig): TrendAnalysis {
-        val daily = timeframeTrend(input.daily, Timeframe.DAILY, input.nowMillis, config.minDailyBars, config)
-        val hourly = timeframeTrend(input.hourly, Timeframe.H1, input.nowMillis, config.minHourlyBars, config)
-        val m15 = timeframeTrend(input.m15, Timeframe.M15, input.nowMillis, config.minM15Bars, config)
-        val m5 = timeframeTrend(input.m5, Timeframe.M5, input.nowMillis, config.minM5Bars, config)
+        val daily = timeframeTrend(input.daily, Timeframe.DAILY, analysisNow(input, Timeframe.DAILY), config.minDailyBars, config)
+        val hourly = timeframeTrend(input.hourly, Timeframe.H1, analysisNow(input, Timeframe.H1), config.minHourlyBars, config)
+        val m15 = timeframeTrend(input.m15, Timeframe.M15, analysisNow(input, Timeframe.M15), config.minM15Bars, config)
+        val m5 = timeframeTrend(input.m5, Timeframe.M5, analysisNow(input, Timeframe.M5), config.minM5Bars, config)
         val available = listOf(daily, hourly, m15, m5).filter { it.available }
         val dailyDir = daily.direction
         val hourlyDir = hourly.direction

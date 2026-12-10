@@ -2,9 +2,9 @@ package com.mag7pulse.tracker.analysis
 
 object VolumeAnalyzer {
     fun analyze(input: AnalysisInput, config: AnalysisConfig): VolumeAnalysis {
-        val s = completedSeries(input.m15, input.nowMillis, config.minM15Bars)
-            ?: completedSeries(input.hourly, input.nowMillis, config.minHourlyBars)
-            ?: completedSeries(input.daily, input.nowMillis, config.minDailyBars)
+        val s = completedSeries(input.m15, analysisNow(input, Timeframe.M15), config.minM15Bars)
+            ?: completedSeries(input.hourly, analysisNow(input, Timeframe.H1), config.minHourlyBars)
+            ?: completedSeries(input.daily, analysisNow(input, Timeframe.DAILY), config.minDailyBars)
             ?: return VolumeAnalysis(null, null, null, VolumeStatus.UNAVAILABLE, 0.0, 0.0, false, emptyList(), listOf("Volume timeframe unavailable"))
         val volumes = s.volumes()
         if (volumes.all { it <= 0.0 }) {

@@ -2,9 +2,9 @@ package com.mag7pulse.tracker.analysis
 
 object MomentumAnalyzer {
     fun analyze(input: AnalysisInput, config: AnalysisConfig): MomentumAnalysis {
-        val s = completedSeries(input.hourly, input.nowMillis, config.minHourlyBars)
-            ?: completedSeries(input.m15, input.nowMillis, config.minM15Bars)
-            ?: completedSeries(input.daily, input.nowMillis, config.minDailyBars)
+        val s = completedSeries(input.hourly, analysisNow(input, Timeframe.H1), config.minHourlyBars)
+            ?: completedSeries(input.m15, analysisNow(input, Timeframe.M15), config.minM15Bars)
+            ?: completedSeries(input.daily, analysisNow(input, Timeframe.DAILY), config.minDailyBars)
             ?: return MomentumAnalysis(null, null, null, null, null, null, null, MomentumStatus.UNKNOWN, 0.0, 0.0, false, emptyList(), listOf("Momentum timeframe unavailable"))
         val closes = s.closes()
         val rsi = TechnicalIndicatorCalculator.rsi(closes, config.rsiPeriod).lastOrNull { it != null }

@@ -16,14 +16,14 @@ object MarketAnalysisEngine {
         val regime = MarketRegimeAnalyzer.analyze(trend, volatility)
         val scoring = SignalScoringEngine.score(trend, momentum, volume, volatility, levels, config)
         val decision = SignalDecisionEngine.decide(
-            input, config, trend, momentum, volume, volatility, levels, regime, scoring,
+            input, config, trend, momentum, volume, levels, regime, scoring,
         )
         return SignalExplanationGenerator.build(
             input, decision, scoring, trend, momentum, volume, volatility, levels, regime,
         )
     }
 
-    fun waitAnalysis(input: AnalysisInput, reason: String, config: AnalysisConfig = AnalysisConfig()): SignalAnalysis {
+    fun waitAnalysis(input: AnalysisInput, reason: String): SignalAnalysis {
         val unknownTrend = TimeframeTrend(Timeframe.DAILY, TrendDirection.UNKNOWN, 0.0, null, null, null, null, null, null, null, false)
         val trend = TrendAnalysis(unknownTrend, unknownTrend, unknownTrend, unknownTrend, TrendDirection.UNKNOWN, 0.0, 0, emptyList(), listOf(reason))
         val momentum = MomentumAnalysis(null, null, null, null, null, null, null, MomentumStatus.UNKNOWN, 0.0, 0.0, false, emptyList(), listOf(reason))

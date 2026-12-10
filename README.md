@@ -1,34 +1,40 @@
-# Mag 7 Pulse 1.2
+# Mag 7 Pulse 1.3
 
 Informational market monitor for the Magnificent 7 plus the S&P 500 ETF.
 **Not financial advice. No trades, no brokerage connection, no guaranteed
 accuracy.**
 
 - Package: `com.mag7pulse.tracker`
-- Version: **1.2** (versionCode **3**)
+- Version: **1.3** (versionCode **4**)
 - Kotlin, Jetpack Compose + Material 3, MVVM, StateFlow, Coroutines, WorkManager
 - minSdk 26, targetSdk 34, compileSdk 34
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Tickers: AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY
 
-## What is new in 1.2
+## What is new in 1.3
 
-- Muse-style clean main screen: **Ticker / Price / Signal / Sup-Res** only.
-- Removed Alpaca, IEX streaming, API-key setup and all Alpaca credentials.
-- Yahoo and Stooq only.
-- Extended-hours prices are one small line under the price, shown only when the
-  provider returned a valid timestamped value. Unavailable sessions are hidden;
-  there is no `NOT AVAILABLE` placeholder on the main screen.
-- Bottom bar contains only a refresh icon and `Updated h:mm AM/PM`.
-- Manual refresh refreshes all eight tickers, shows a spinner, and ignores
-  repeat taps while running. Automatic foreground refresh remains every 30s.
-- New Diagnostics screen with actual per-ticker refresh status, provider,
-  timestamps, duration and errors, plus overall refresh timing and structured
-  logs.
-- New deterministic multi-factor analysis engine with trend, momentum, volume,
-  volatility, support/resistance and market-regime factors.
-- New chronological backtest framework and an opt-in real-data backtest.
-- Previous completed trading day's Low/High remain the visible Support and
-  Resistance on the main screen.
+The Muse-style main screen, Yahoo/Stooq-only data path, refresh behaviour and
+diagnostics from 1.2 are preserved. v1.3 focuses on signal validation:
+
+- Every WAIT now records the actual failed policy checks, not only the first
+  one. The detail screen and Diagnostics screen show the candidate, breakout or
+  trend basis, every check, the rejection reasons and the applied thresholds.
+- The failed-breakout veto now checks only the configured recent bar window
+  (default: the latest daily bar). The v1.2 three-bar lookback could veto a new
+  setup because of a two-day-old failure. This is a logic correction, not a
+  threshold change.
+- Added a real multi-timeframe backtest that supplies daily, 1-hour, 15-minute
+  and 5-minute candles with historical intraday clocks. The old daily-only
+  backtest is explicitly labelled as incomplete.
+- Added a root-cause audit with actual rejection counts for all eight tickers.
+  See `SIGNAL_AUDIT.md`.
+- Added chronological train/validation/test policy comparison and per-ticker
+  v1.2 comparison. See `BACKTEST.md`.
+- A non-breakout trend candidate mode exists behind
+  `allowNonBreakoutDirectional` but is **disabled by default**. It was evaluated
+  and did not improve the out-of-sample result, so it was not enabled.
+- No thresholds were lowered to manufacture signals. The default confidence,
+  distance, score, momentum, volume and regime gates remain unchanged.
 
 ## Main screen
 
@@ -40,13 +46,7 @@ AAPL      $232.45      CALL      SUP 228.10
           Pre $233.10             RES 231.80
 ```
 
-Extended line format when real data exists:
-
-```text
-Pre $233.10 (+0.3%) • After $231.90 (-0.2%) • Overnight $234.00 (+0.7%)
-```
-
-- Only provider-returned values with valid timestamps are displayed.
+- Only provider-returned extended-hours values with valid timestamps are shown.
 - Missing sessions are hidden completely.
 - No source, API status, warnings, technical messages or `NOT AVAILABLE` text
   appear on the main screen.
@@ -56,138 +56,112 @@ Pre $233.10 (+0.3%) • After $231.90 (-0.2%) • Overnight $234.00 (+0.7%)
 
 - Ticker and name
 - Large regular-session price
+- Canvas price chart of the last 60 completed daily closes
 - CALL / PUT / WAIT badge
 - Support and Resistance cards
 - Available extended-hours prices
-- Price chart of the last 60 completed daily closes
 - Last successful update time
-- Analysis section: bullish/bearish scores, confidence score, market regime,
-  trend, momentum, volume status, data quality, supporting evidence, caution
-  reasons and factor scores
+- Analysis: bullish/bearish scores, confidence, regime, trend, momentum,
+  volume, data quality, supporting evidence and caution reasons
+- **Decision diagnostics**: candidate direction, breakout/trend basis, every
+  policy check with pass/fail detail, all rejection reasons and the applied
+  thresholds
 
-The confidence value is a **heuristic score from 0 to 100, not a calibrated
-probability**. It is not presented as a probability of success.
+The confidence value is a heuristic score from 0 to 100, not a calibrated
+probability.
 
 ## Diagnostics
 
-Open the small gear action in the top-right of the main screen.
+Open the gear action in the top-right of the main screen. It shows:
 
-For each ticker, the screen shows:
-
-- Pending / Fetching / Success / Failed
-- Last successful regular-price update
-- Last successful extended-hours update
-- Provider timestamp returned by the provider
-- Provider used for regular price
-- Provider used for extended-hours data
-- Last error category and sanitized message
-- Time taken to fetch
-
-Overall:
-
-- Refresh start and finish times
-- Total refresh duration
-- Successful and failed ticker counts
-- Last successful full refresh
-- Whether a refresh is currently running
-- Whether 30-second automatic refresh is active
-- Recent structured log entries
-
-Logs contain timestamps, category, ticker and a sanitized message. Credentials
-and request headers are not logged. There are no credentials in this build.
+- Refresh status, timing, duration and success/failure counts
+- Per-ticker provider, provider timestamp, last regular/extended success and
+  sanitized error
+- 30-second auto-refresh status
+- Recent structured logs
+- Latest decision diagnostics for all eight tickers: candidate, basis, failed
+  checks and the current thresholds
 
 ## Data sources
 
 ### Yahoo Finance
 
-- Primary regular-session price and daily history.
+- Primary regular-session price and history.
 - `includePrePost=true` 1-minute chart data for pre-market and after-hours.
-- Overnight is accepted only from a real 1-minute bar timestamped between
-  20:00 and 04:00 America/New_York and no older than 18 hours.
-- Yahoo is an unofficial, free, personal-use source with no SLA. It can be
-  delayed, rate-limited or blocked.
+- Overnight only from a real 1-minute bar timestamped 20:00–04:00
+  America/New_York and no older than 18 hours.
+- Unofficial, free, personal-use source with no SLA. It can be delayed,
+  rate-limited or blocked.
 
 ### Stooq
 
 - Regular-session fallback and daily-level fallback.
 - No pre-market, after-hours or overnight data.
-- Stooq may return bot-verification pages or errors from some networks.
+- May return bot-verification pages or errors from some networks.
 
 ### No mock data
 
 The production path never generates a mock or estimated price. Missing data is
 shown as a dash or hidden, and the signal becomes WAIT.
 
-## Extended hours
-
-- Pre-market: 04:00–09:30 ET
-- Regular: 09:30–16:00 ET
-- After-hours: 16:00–20:00 ET
-- Overnight: 20:00–04:00 ET
-
-Yahoo extended-hours data is fetched independently of Stooq. If Stooq supplies
-the regular price, Yahoo can still supply pre/after/overnight values. Extended
-prices never change the signal.
+Extended-hours prices never change the signal. Previous completed day's
+High/Low remain the visible Support/Resistance.
 
 ## Signal engine
 
-The old simple rule remains the visible reference:
-
-- Support = previous completed trading day's Low
-- Resistance = previous completed trading day's High
-- Price above resistance is a CALL candidate
-- Price below support is a PUT candidate
-- Price inside the range is WAIT
-
-The 1.2 engine adds confirmation and can return WAIT even when price crosses a
-level if the evidence is weak, conflicting or low quality. It uses daily,
-1-hour, 15-minute and 5-minute completed candles where available:
+The engine uses daily, 1-hour, 15-minute and 5-minute completed candles where
+available:
 
 - EMA 9/20/50/200, slope, ADX and +DI/-DI
 - RSI 14, MACD 12/26/9, ROC
-- Relative volume, volume moving average, VWAP and breakout volume
+- Relative volume, volume average, VWAP
 - ATR 14, Bollinger Bands, volatility expansion and abnormal moves
-- Previous-day High/Low/Close, swing highs/lows, multi-day zones, breakouts and
-  failed breakouts, distance from levels in ATR
+- Previous-day High/Low/Close, swing highs/lows, breakouts, failed breakouts
+  and ATR distance to levels
 - Market regime: strong/weak up/down trend, sideways, high volatility
 - Data validation: ordering, duplicates, missing candles, invalid/zero prices,
   abnormal gaps, stale data and missing volume
 
-All thresholds and weights are in `AnalysisConfig` and `FactorWeights` under
-`app/src/main/java/com/mag7pulse/tracker/analysis/AnalysisModels.kt`.
+CALL requires price above the previous completed day's High plus aligned
+higher-timeframe trend, momentum, volume, data quality, score, confidence and
+distance-to-opposing-level checks. PUT is the mirror below the previous day's
+Low. WAIT is used when evidence is weak, conflicting, incomplete or stale.
 
-Decision rules:
+The previous-day High/Low rule is retained as the primary support/resistance
+reference and as the default breakout trigger. The non-breakout trend mode is
+available but disabled by default because the out-of-sample evidence did not
+support it.
 
-- **CALL**: bullish evidence above threshold, higher-timeframe trend support,
-  momentum confirmation, volume confirmation, acceptable data quality, no
-  severe conflicting bearish evidence, and price above previous-day resistance.
-- **PUT**: the mirror condition below previous-day support.
-- **WAIT**: conflict, sideways regime, high volatility, missing volume,
-  missing/stale/invalid data, price inside the range, too close to an opposing
-  level, or confidence below threshold.
-
-CALL and PUT are directional classifications, not recommendations for a
-specific option contract. No options execution exists.
-
-See `SIGNAL_ENGINE.md` for formulas, weights and thresholds.
+See `SIGNAL_ENGINE.md` and `SIGNAL_AUDIT.md`.
 
 ## Backtesting
 
-`BacktestEngine` is chronological, uses only candles up to the signal bar, and
-applies commission and slippage. It compares the enhanced engine against the
-simple previous-day High/Low baseline. Metrics include directional accuracy,
-CALL/PUT precision and recall, false-signal rate, signal frequency, total
-return, maximum drawdown and Sharpe ratio.
+`BacktestEngine` supports:
 
-A fixed configuration is used; no threshold is fitted on the test window.
-Real-data results are in `BACKTEST.md`. They are **not** evidence of predictive
-accuracy; the out-of-sample enhanced sample was very small.
+- `run(...)`: daily-only, retained for comparison and explicitly incomplete
+- `runMultiTimeframe(...)`: daily + 1h + 15m + 5m with correctly aligned
+  historical timestamps and no future intraday bars
 
-Run the opt-in real-data backtest:
+The backtest is chronological, uses the next daily close for execution, applies
+5 bps commission plus 2 bps slippage, and reports signal counts, accuracy,
+CALL/PUT precision and recall, false-signal rate, frequency, return, drawdown
+and Sharpe. Results are in `BACKTEST.md`.
+
+The free Yahoo history limits 15m/5m data to about 60 calendar days, so the
+full four-timeframe test has only 59 daily decision points. It is not enough to
+prove predictive accuracy or profitability. No such claim is made.
+
+Run the opt-in tests:
 
 ```bash
+MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
 MAG7_BACKTEST=1 ./gradlew :app:testDebugUnitTest \
   --tests '*BacktestIntegrationTest' --no-daemon --console=plain
+MAG7_AUDIT=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*EngineAuditIntegrationTest' --no-daemon --console=plain
+MAG7_POLICY=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*PolicyValidationIntegrationTest' --no-daemon --console=plain
 ```
 
 ## Refresh and background behavior
@@ -199,8 +173,7 @@ MAG7_BACKTEST=1 ./gradlew :app:testDebugUnitTest \
 - The footer timestamp updates only after a full successful cycle.
 - WorkManager performs a 15-minute REST-only background check. It does not
   provide real-time background streaming.
-- Notifications are regular-session only and best-effort; they are not claimed
-  as guaranteed timely alerts.
+- Notifications are regular-session only and best-effort.
 
 ## Build and test
 
@@ -214,15 +187,6 @@ export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/
 ./gradlew :app:assembleDebug --no-daemon --console=plain
 ```
 
-Opt-in network tests:
-
-```bash
-MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
-MAG7_BACKTEST=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*BacktestIntegrationTest' --no-daemon --console=plain
-```
-
 ## APK
 
 ```text
@@ -230,7 +194,7 @@ app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - Package: `com.mag7pulse.tracker`
-- Version: 1.2 (versionCode 3)
+- Version: 1.3 (versionCode 4)
 - Debug-signed with the standard Android debug key
 - APK Signature Scheme v2 verified
 - No API keys, tokens or credentials embedded
@@ -245,10 +209,13 @@ No physical Android device or emulator was attached to this build environment.
 Hardware installation was **not** tested. The APK was inspected with `aapt`,
 `apksigner` and `unzip`.
 
-Release page and APK link:
+## Release links
 
-- https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.2-debug
-- https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.2-debug/app-debug.apk
+- https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.3-debug
+- https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/app-debug.apk
+- https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.3-debug/Mag7Pulse-Android-v1.3-Project.zip
+
+v1.0, v1.1 and v1.2 releases are preserved.
 
 ## Limitations
 
@@ -258,10 +225,11 @@ Release page and APK link:
   intraday bar is stale; the engine then returns WAIT.
 - Overnight data depends on Yahoo returning a real bar in the 20:00–04:00 ET
   window. Otherwise it is hidden.
-- The enhanced engine's real-data out-of-sample sample was too small to claim
-  accuracy or superiority over the baseline.
+- Full four-timeframe history is limited to about 60 days by the free provider.
+- The out-of-sample signal sample is too small to claim accuracy or superiority.
 - No paid service, subscription, hosting or backend is used.
 - This is a personal, non-commercial build. Provider terms may require a
   commercial/display licence if redistributed.
 
-See `TEST_RESULTS.md`, `BUILD_REPORT.md`, `SIGNAL_ENGINE.md` and `BACKTEST.md`.
+See `TEST_RESULTS.md`, `BUILD_REPORT.md`, `SIGNAL_ENGINE.md`, `SIGNAL_AUDIT.md`
+and `BACKTEST.md`.

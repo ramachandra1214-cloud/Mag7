@@ -44,6 +44,7 @@ object SignalExplanationGenerator {
             volatility = volatility,
             levels = levels,
             regimeAnalysis = regime,
+            decisionDiagnostics = decision.diagnostics,
         )
     }
 }

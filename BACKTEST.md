@@ -1,115 +1,163 @@
-# Mag 7 Pulse — Backtest Methodology and Results
+# Mag 7 Pulse 1.3 — Backtesting Methodology and Results
 
-## Scope
+Date: 2026-12-10
 
-The backtest evaluates the 1.2 multi-factor engine against the simple
-previous-day High/Low baseline. It is a research tool, not proof of future
-performance. No result here is a promise of accuracy or profit.
+## What changed from v1.2
 
-## Data
+The v1.2 backtest used daily candles only. It could not validate an engine that
+reads daily, 1-hour, 15-minute and 5-minute data. In particular, the daily-only
+test made volume confirmation look like the main blocker: 924 volume failures
+across 1,127 candidates. When the live engine's 15-minute volume input was
+supplied, volume failed only 19 times across 270 candidates.
 
-- Yahoo Finance daily candles, `interval=1d`, `range=2y`.
-- Eight tickers: AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY.
-- Chronological order only.
-- A warm-up of 220 daily bars is required before a signal can be evaluated.
-- Evaluation window: the final 20% of each series (indices 400–498 for the
-  2-year sample used on 2026-12-10).
-- The test window was not used to choose thresholds. The configuration is
-  fixed in `BacktestConfig` and `AnalysisConfig`.
+v1.3 adds `BacktestEngine.runMultiTimeframe(...)`. It supplies all four real
+timeframe inputs and filters intraday bars to before 16:00 ET on each decision
+day. The daily-only `run(...)` remains available for comparison and is labelled
+`daily-only`; it must not be presented as a full-engine validation.
 
-## No-look-ahead rules
+## Data and execution assumptions
 
-For a signal at bar `i`:
+| Item | Assumption |
+|---|---|
+| Daily history | Yahoo `1d`, 5 years |
+| 1-hour history | Yahoo `1h`, 2 years |
+| 15-minute history | Yahoo `15m`, 60 days |
+| 5-minute history | Yahoo `5m`, 60 days |
+| Signal timing | Daily close |
+| Execution | Next daily close |
+| Commission | 5 bps |
+| Slippage | 2 bps |
+| Position | One unit per signal; long for CALL, short for PUT |
+| Costs | Applied to every directional signal |
+| Look-ahead | No; intraday bars are cut before 16:00 ET and the daily prefix ends at the signal day |
 
-- The engine receives only candles `0..i`.
-- The last candle is completed at its close; no future candle is present.
-- The next bar `i+1` is used only after the signal is recorded, to evaluate
-  the outcome.
-- `BacktestTest.futureCandlesDoNotChangeEarlierSignals` changes future candles
-  and confirms earlier trades are unchanged.
-- Indicator functions use only data at or before the current index.
+The free 15m/5m history limits the full four-timeframe test to 59 daily decision
+points per ticker. That is a small sample and one market regime. No accuracy or
+profitability claim is made from it.
 
-## Simulated execution
+## Chronological splits
 
-- Directional signal at the close of bar `i`.
-- Next-bar close return: `(close[i+1] - close[i]) / close[i]`.
-- CALL earns the return; PUT earns the negative return.
-- Costs: 5 bps commission + 2 bps slippage = 7 bps per directional trade.
-- No leverage, no position sizing, no compounding beyond the reported equity
-  curve, no dividends, no taxes.
-- WAIT means no position.
-- The baseline uses the same costs and evaluation window.
+The full multi-timeframe window was split 60% training, 20% validation and 20%
+out-of-sample test. The test segment was never used to choose a policy.
 
-## Metrics
+For 59 bars per ticker:
 
-- **Directional accuracy**: correct CALL/PUT trades / all directional trades.
-- **CALL precision**: correct CALLs / all CALLs.
-- **CALL recall**: correct CALLs / all up days in the window.
-- **PUT precision**: correct PUTs / all PUTs.
-- **PUT recall**: correct PUTs / all down days in the window.
-- **False-signal rate**: incorrect directional trades / all directional trades.
-- **Signal frequency**: directional trades / evaluated bars.
-- **Total return**: compounded equity curve from directional trades after costs.
-- **Maximum drawdown**: largest peak-to-trough equity decline.
-- **Sharpe**: mean trade return / standard deviation × √252, annualized from
-  the trade-return series.
-- **Average trade**: mean net return per directional trade.
+- Training: 35 decision points
+- Validation: 12 decision points
+- Test: 12 decision points
 
-## Real-data results (2026-12-10 run)
+The daily-only comparison used a longer window from the same 5-year history.
 
-Test window: 99 daily bars. Costs included.
+## Aggregate results
 
-| Ticker | Engine | Trades | Accuracy | CALL precision | PUT precision | False-signal rate | Signal frequency | Total return | Max drawdown |
+### Full four-timeframe, v1.2 policy vs v1.3 default
+
+v1.2 is reproduced with the old three-bar failed-breakout lookback. v1.3 uses
+the corrected one-bar lookback. All other thresholds are unchanged.
+
+| Split | Policy | Signals | Accuracy | Average return | Average drawdown |
+|---|---|---:|---:|---:|---:|
+| Train | v1.2 | 8 | 62.5% | -0.05% | 0.28% |
+| Train | v1.3 | 9 | 66.7% | +0.08% | 0.28% |
+| Validation | v1.2 | 8 | 62.5% | +0.94% | 0.14% |
+| Validation | v1.3 | 8 | 62.5% | +0.94% | 0.14% |
+| Test | v1.2 | 3 | 33.3% | -0.76% | 0.87% |
+| Test | v1.3 | 3 | 33.3% | -0.76% | 0.87% |
+
+The test sample has only three signals across all eight tickers. That is not
+enough to establish an edge. The v1.3 change does not improve the out-of-sample
+result.
+
+### Daily-only comparison
+
+| Split | Policy | Signals | Accuracy | Average return | Average drawdown |
+|---|---|---:|---:|---:|---:|
+| Train | v1.2 | 28 | 50.0% | -1.63% | 3.38% |
+| Train | v1.3 | 37 | 51.4% | -1.60% | 3.60% |
+| Validation | v1.2 | 4 | 0.0% | -1.77% | 1.77% |
+| Validation | v1.3 | 4 | 0.0% | -1.77% | 1.77% |
+| Test | v1.2 | 5 | 0.0% | -1.18% | 1.18% |
+| Test | v1.3 | 6 | 0.0% | -1.20% | 1.20% |
+
+Daily-only test signals were all wrong in this sample. This reinforces that the
+daily-only design is not a valid proxy for the full engine.
+
+## Per-ticker out-of-sample comparison
+
+Full four-timeframe test, 12 decision points per ticker. Return is the average
+per-ticker strategy return after costs; drawdown is per-ticker maximum drawdown.
+
+| Ticker | v1.2 signals | v1.2 accuracy | v1.2 false rate | v1.2 return | v1.3 signals | v1.3 accuracy | v1.3 false rate | v1.3 return | Candidates |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| AAPL | Enhanced | 1 | 0.0% | 0.0% | — | 100.0% | 1.0% | -0.21% | 0.21% |
-| AAPL | Baseline | 52 | 48.1% | 46.7% | 50.0% | 51.9% | 52.5% | -4.11% | 12.84% |
-| MSFT | Enhanced | 0 | — | — | — | — | 0.0% | 0.00% | 0.00% |
-| MSFT | Baseline | 52 | 40.4% | 44.4% | 36.0% | 59.6% | 52.5% | -19.24% | 25.15% |
-| NVDA | Enhanced | 1 | 0.0% | 0.0% | — | 100.0% | 1.0% | -0.17% | 0.17% |
-| NVDA | Baseline | 65 | 60.0% | 57.7% | 61.5% | 40.0% | 65.7% | -7.07% | 35.61% |
-| AMZN | Enhanced | 1 | 0.0% | 0.0% | — | 100.0% | 1.0% | -2.39% | 2.39% |
-| AMZN | Baseline | 57 | 52.6% | 41.7% | 60.6% | 47.4% | 57.6% | +14.14% | 15.63% |
-| META | Enhanced | 0 | — | — | — | — | 0.0% | 0.00% | 0.00% |
-| META | Baseline | 50 | 50.0% | 41.7% | 57.7% | 50.0% | 50.5% | -15.49% | 34.04% |
-| GOOGL | Enhanced | 1 | 0.0% | — | 0.0% | 100.0% | 1.0% | -6.41% | 6.41% |
-| GOOGL | Baseline | 58 | 44.8% | 46.2% | 43.8% | 55.2% | 58.6% | -6.51% | 22.21% |
-| TSLA | Enhanced | 0 | — | — | — | — | 0.0% | 0.00% | 0.00% |
-| TSLA | Baseline | 62 | 46.8% | 45.2% | 48.4% | 53.2% | 62.6% | -15.58% | 32.78% |
-| SPY | Enhanced | 1 | 0.0% | 0.0% | — | 100.0% | 1.0% | -0.27% | 0.27% |
-| SPY | Baseline | 59 | 40.7% | 32.1% | 48.4% | 59.3% | 59.6% | -8.12% | 10.59% |
+| AAPL | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 8 |
+| MSFT | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 6 |
+| NVDA | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 10 |
+| AMZN | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 8 |
+| META | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 7 |
+| GOOGL | 1 | 0.0% | 100.0% | -6.41% | 1 | 0.0% | 100.0% | -6.41% | 8 |
+| TSLA | 0 | — | — | +0.00% | 0 | — | — | +0.00% | 7 |
+| SPY | 2 | 50.0% | 50.0% | +0.36% | 2 | 50.0% | 50.0% | +0.36% | 7 |
 
-`—` means no signal of that type, so the metric is not defined.
+There is no per-ticker out-of-sample improvement. AAPL, MSFT, NVDA, AMZN, META
+and TSLA produced no test signal under either policy. GOOGL produced one losing
+PUT. SPY produced two PUTs, one correct.
 
-## Interpretation
+## Policies evaluated but not enabled
 
-- The enhanced engine produced **0–1 trades per ticker** in this 99-bar
-  out-of-sample window. That is too small a sample to estimate accuracy,
-  precision or expected return.
-- The baseline produced 50–65 trades per ticker. It was profitable only for
-  AMZN in this window and lost money for the other seven tickers after costs.
-- The enhanced engine's one-trade results are not evidence of superiority. The
-  low frequency comes from its data-quality, volume, momentum, regime and
-  conflict filters. Those filters may be too strict for this sample.
-- No threshold was tuned on this test window. A future validation should use a
-  longer history, multiple market regimes, intraday data and a separate
-  validation period before any claim is made.
-- This backtest does not model slippage by order size, borrow, taxes,
-  dividends, survivorship or corporate actions beyond Yahoo's adjusted data.
+The following were tested on the same chronological split and rejected because
+the out-of-sample result did not support them:
 
-## Reproduce
+| Variant | Test signals | Test accuracy | Decision |
+|---|---:|---:|---|
+| v1.2 (3-bar failed-breakout lookback) | 3 | 33.3% | baseline |
+| v1.3 one-bar failed-breakout lookback | 3 | 33.3% | enabled as a logic fix |
+| Confidence threshold 50 | 3 | 33.3% | not enabled |
+| Distance threshold 1.00 ATR (stricter) | 2 | 0.0% | not enabled |
+| Distance threshold 1.50 ATR (stricter) | 1 | 0.0% | not enabled |
+| Non-breakout trend mode | 3 | 33.3% | not enabled |
+| Trend mode + 1.00 ATR distance | 2 | 0.0% | not enabled |
+
+The non-breakout mode exists in `AnalysisConfig.allowNonBreakoutDirectional` so
+the experiment is reproducible, but the production default is `false`.
+
+## Metrics reported
+
+`BacktestMetrics` reports:
+
+- Directional signals, CALL count, PUT count, WAIT count
+- Directional accuracy
+- CALL precision and recall
+- PUT precision and recall
+- False-signal rate
+- Signal frequency
+- Total return after costs
+- Maximum drawdown
+- Sharpe ratio
+- Average trade return
+
+`BacktestDiagnostics` additionally reports candidate counts, per-check failure
+counts and timeframe coverage. Failure counts are not mutually exclusive.
+
+## How to reproduce
 
 ```bash
-MAG7_BACKTEST=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*BacktestIntegrationTest' --no-daemon --console=plain
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export ANDROID_HOME=/opt/android-sdk
+export ANDROID_SDK_ROOT=/opt/android-sdk
+export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+
+MAG7_AUDIT=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*EngineAuditIntegrationTest' --no-daemon --console=plain
+
+MAG7_POLICY=1 ./gradlew :app:testDebugUnitTest \
+  --tests '*PolicyValidationIntegrationTest' --no-daemon --console=plain
 ```
 
-The test prints a `BACKTEST_RESULTS_BEGIN` / `BACKTEST_RESULTS_END` block. The
-unit-test report is under
-`app/build/test-results/testDebugUnitTest/`.
+## Limitations
 
-## Honest conclusion
-
-The 1.2 engine is deterministic, explainable and test-covered, but the current
-real-data out-of-sample evidence does **not** establish that it is more accurate
-or more profitable than the simple baseline. It should be treated as an
-informational classification engine, not a validated prediction model.
+- 15m/5m history is limited to about 60 days by the free provider.
+- The out-of-sample test has 12 trading days per ticker.
+- One recent regime is represented.
+- Results are next-daily-close directional outcomes, not option P/L.
+- No intraday stop, target, spread, liquidity or fill model is included.
+- The sample cannot establish accuracy, profitability or superiority.
