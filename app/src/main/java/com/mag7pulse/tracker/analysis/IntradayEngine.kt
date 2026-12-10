@@ -106,6 +106,8 @@ object IntradayIntelligenceEngine {
         val swingsLow = TechnicalIndicatorCalculator.swingLows(bars, 2)
         val resistance = (listOfNotNull(prevHigh) + swingsHigh.filter { it > lastClose }).minOrNull()
         val support = (listOfNotNull(prevLow) + swingsLow.filter { it < lastClose }).maxOrNull()
+        val applicableSupport = applicableSupport(input, bars)
+        val supportState = detectSupportBreakdown(bars, applicableSupport?.level, config)
 
         val reversal = reversalDeveloping(change30, change10, ema9, ema20, rsi, config)
         val weakening = momentumWeakening(change30, change5, rsiChange, histChange, config)
@@ -116,19 +118,34 @@ object IntradayIntelligenceEngine {
                 hist != null && hist > 0.0,
                 vwap != null && lastClose > vwap,
             ) >= 2
-        val down = (change15 ?: 0.0) <= -config.directionalThresholdPercent &&
+        val downwardMomentum = (change15 ?: 0.0) <= -config.directionalThresholdPercent &&
             ema9 != null && ema20 != null && ema9 < ema20 &&
             countTrue(
                 rsi != null && rsi <= 45.0,
                 hist != null && hist < 0.0,
                 vwap != null && lastClose < vwap,
             ) >= 2
+        val volumeState = volumeConfirmation(bars, supportState, downwardMomentum, config)
+        val supportDistance = applicableSupport?.let { (lastClose - it.level) / it.level * 100.0 }
+        val supportRetest = supportState.active && applicableSupport != null &&
+            last.high >= applicableSupport.level && lastClose < applicableSupport.level
+        val supportApproaching = applicableSupport != null &&
+            !supportState.active && !supportState.falseBreakdown &&
+            lastClose >= applicableSupport.level &&
+            (supportDistance ?: 100.0) <= config.supportApproachPercent &&
+            ((change5 ?: 0.0) < 0.0 || (change15 ?: 0.0) < 0.0 || downwardMomentum)
         val volatilityExpansion = (atrRatio != null && atrRatio >= config.volatilityAtrRatio) ||
             (rangeRatio != null && rangeRatio >= config.volatilityAtrRatio)
         val unusualVolume = relVolume != null && relVolume >= config.unusualVolumeRatio &&
             abs(change5 ?: 0.0) >= config.unusualVolumeMinMovePercent
 
         val flags = buildList {
+            if (supportApproaching) add(IntradayFlag.SUPPORT_APPROACHING)
+            if (supportState.active) add(IntradayFlag.SUPPORT_BREAKDOWN)
+            if (supportRetest) add(IntradayFlag.SUPPORT_RETEST)
+            if (supportState.falseBreakdown) add(IntradayFlag.POSSIBLE_FALSE_BREAKDOWN)
+            if (downwardMomentum) add(IntradayFlag.DOWNWARD_MOMENTUM)
+            if (volumeState.confirmed) add(IntradayFlag.VOLUME_CONFIRMATION)
             if (volatilityExpansion) add(IntradayFlag.VOLATILITY_EXPANSION)
             if (unusualVolume) add(IntradayFlag.UNUSUAL_VOLUME)
             if (breakout) add(IntradayFlag.BREAKOUT)
@@ -140,17 +157,24 @@ object IntradayIntelligenceEngine {
         }
 
         val classification = when {
+            supportState.active && supportRetest -> IntradayClassification.SUPPORT_RETEST
+            supportState.active -> IntradayClassification.SUPPORT_BREAKDOWN
+            supportState.falseBreakdown -> IntradayClassification.POSSIBLE_FALSE_BREAKDOWN
+            supportApproaching -> IntradayClassification.SUPPORT_APPROACHING
             reversal -> IntradayClassification.REVERSAL_DEVELOPING
             weakening -> IntradayClassification.MOMENTUM_WEAKENING
             up -> IntradayClassification.UPWARD_MOMENTUM
-            down -> IntradayClassification.DOWNWARD_MOMENTUM
+            downwardMomentum -> IntradayClassification.DOWNWARD_MOMENTUM
             volatilityExpansion -> IntradayClassification.VOLATILITY_EXPANSION
             unusualVolume -> IntradayClassification.UNUSUAL_VOLUME
             else -> IntradayClassification.NO_CLEAR_INTRADAY_DIRECTION
         }
         val direction = when (classification) {
-            IntradayClassification.UPWARD_MOMENTUM -> IntradayDirection.UP
+            IntradayClassification.SUPPORT_APPROACHING -> IntradayDirection.DOWN
+            IntradayClassification.SUPPORT_BREAKDOWN -> IntradayDirection.DOWN
+            IntradayClassification.SUPPORT_RETEST -> IntradayDirection.DOWN
             IntradayClassification.DOWNWARD_MOMENTUM -> IntradayDirection.DOWN
+            IntradayClassification.UPWARD_MOMENTUM -> IntradayDirection.UP
             else -> when {
                 (change15 ?: 0.0) > 0.05 -> IntradayDirection.UP
                 (change15 ?: 0.0) < -0.05 -> IntradayDirection.DOWN
@@ -167,6 +191,16 @@ object IntradayIntelligenceEngine {
             if (vwap != null) add("Session VWAP ${num(vwap)} (distance ${pct(vwapDistance)})")
             if (relVolume != null) add("Relative volume ${num(relVolume)}x")
             if (atrPercent != null) add("ATR ${num(atrPercent)}% of price")
+            if (applicableSupport != null) {
+                val distance = (lastClose - applicableSupport.level) / applicableSupport.level * 100.0
+                add("Support ${num(applicableSupport.level)} (${applicableSupport.source}); last ${num(lastClose)} (${pct(distance)})")
+            }
+            if (supportApproaching) add("SUPPORT APPROACHING: price is within ${num(config.supportApproachPercent)}% above support with downward movement")
+            if (supportState.active) add("SUPPORT BREAKDOWN confirmed by ${config.supportBreakdownConfirmBars} completed closes below support")
+            if (supportRetest) add("SUPPORT RETEST: completed bar traded back to support but closed below it")
+            if (supportState.falseBreakdown) add("POSSIBLE FALSE BREAKDOWN: completed close recovered above support")
+            if (downwardMomentum) add("Downward momentum confirmed by completed candles")
+            add(volumeState.label)
             if (reversal) add("Short-term direction changed against the prior 30m move")
             if (weakening) add("Momentum weakened against the prior 30m move")
             if (breakout) add("Price is above the prior-day high")
@@ -223,6 +257,146 @@ object IntradayIntelligenceEngine {
             timeframeConflict = timeframeConflict,
             timeframeSummary = timeframeSummary,
             sessionClosed = false,
+            lastPrice = lastClose,
+            supportLevel = applicableSupport?.level,
+            supportSource = applicableSupport?.source ?: "unavailable",
+            supportDistancePercent = supportDistance,
+            supportApproaching = supportApproaching,
+            supportRetest = supportRetest,
+            supportBreakdownActive = supportState.active,
+            supportBreakdownPercent = applicableSupport?.let { (lastClose - it.level) / it.level * 100.0 },
+            supportBreakdownAtMillis = supportState.breakStartIndex?.let { bars[it].startMillis },
+            supportBreakdownConfirmedAtMillis = supportState.confirmedIndex?.let { bars[it].startMillis },
+            supportRecovered = supportState.recoveryIndex != null && !supportState.active,
+            supportRecoveryAtMillis = supportState.recoveryIndex?.let { bars[it].startMillis },
+            supportRecoveryPrice = supportState.recoveryPrice,
+            supportRecoveryPercent = applicableSupport?.let { s ->
+                supportState.recoveryPrice?.let { (it - s.level) / s.level * 100.0 }
+            },
+            falseBreakdown = supportState.falseBreakdown,
+            downwardMomentum = downwardMomentum,
+            volumeConfirmation = volumeState.kind,
+            volumeConfirmationRatio = volumeState.ratio,
+            volumeConfirmationLabel = volumeState.label,
+        )
+    }
+
+    private data class ApplicableSupport(val level: Double, val source: String)
+
+    private data class SupportBreakdownState(
+        val active: Boolean = false,
+        val falseBreakdown: Boolean = false,
+        val breakStartIndex: Int? = null,
+        val confirmedIndex: Int? = null,
+        val recoveryIndex: Int? = null,
+        val recoveryPrice: Double? = null,
+    )
+
+    private data class VolumeState(
+        val kind: IntradayVolumeConfirmation = IntradayVolumeConfirmation.NOT_APPLICABLE,
+        val ratio: Double? = null,
+        val confirmed: Boolean = false,
+        val label: String = "Volume not applicable",
+    )
+
+    private fun applicableSupport(input: IntradayInput, bars: List<Candle>): ApplicableSupport? {
+        input.previousDayLow?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            return ApplicableSupport(it, "Previous-day low")
+        }
+        val swing = TechnicalIndicatorCalculator.swingLows(bars.dropLast(1), 2).maxOrNull()
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?: return null
+        return ApplicableSupport(swing, "Recent swing low")
+    }
+
+    /**
+     * Confirmation requires consecutive completed closes below support. A later
+     * completed close above support clears the active breakdown and marks a
+     * possible false breakdown. The buffer only applies to the downward breach.
+     */
+    private fun detectSupportBreakdown(
+        bars: List<Candle>,
+        support: Double?,
+        config: IntradayConfig,
+    ): SupportBreakdownState {
+        if (support == null || support <= 0.0 || bars.isEmpty()) return SupportBreakdownState()
+        val breakThreshold = support * (1.0 - config.supportBreakdownBufferPercent / 100.0)
+        var consecutiveBelow = 0
+        var breakStart: Int? = null
+        var confirmed: Int? = null
+        var active = false
+        var recovery: Int? = null
+        var recoveryPrice: Double? = null
+        for (i in bars.indices) {
+            val close = bars[i].close
+            if (close < breakThreshold) {
+                if (consecutiveBelow == 0) breakStart = i
+                consecutiveBelow++
+                if (consecutiveBelow >= config.supportBreakdownConfirmBars) {
+                    confirmed = i
+                    active = true
+                    recovery = null
+                    recoveryPrice = null
+                }
+            } else {
+                consecutiveBelow = 0
+                if (active && close > support) {
+                    active = false
+                    recovery = i
+                    recoveryPrice = close
+                }
+            }
+        }
+        val falseBreakdown = !active && confirmed != null && recovery != null
+        return SupportBreakdownState(
+            active = active,
+            falseBreakdown = falseBreakdown,
+            breakStartIndex = breakStart,
+            confirmedIndex = confirmed,
+            recoveryIndex = recovery,
+            recoveryPrice = recoveryPrice,
+        )
+    }
+
+    private fun volumeConfirmation(
+        bars: List<Candle>,
+        support: SupportBreakdownState,
+        downwardMomentum: Boolean,
+        config: IntradayConfig,
+    ): VolumeState {
+        val applicable = support.confirmedIndex != null || downwardMomentum
+        if (!applicable || bars.isEmpty()) return VolumeState()
+        val start = support.breakStartIndex ?: (bars.size - 5).coerceAtLeast(0)
+        val end = support.recoveryIndex ?: bars.lastIndex
+        if (start > end) return VolumeState()
+        val baselineStart = (start - config.volumeBaselineBars).coerceAtLeast(0)
+        val baseline = bars.subList(baselineStart, start).map { it.volume }.filter { it.isFinite() && it > 0.0 }
+        val move = bars.subList(start, end + 1).map { it.volume }.filter { it.isFinite() && it > 0.0 }
+        if (baseline.size < 5 || move.isEmpty()) {
+            return VolumeState(
+                kind = IntradayVolumeConfirmation.INSUFFICIENT,
+                label = "Volume INSUFFICIENT (baseline unavailable)",
+            )
+        }
+        val baselineAverage = baseline.average()
+        if (baselineAverage <= 0.0) {
+            return VolumeState(
+                kind = IntradayVolumeConfirmation.INSUFFICIENT,
+                label = "Volume INSUFFICIENT (baseline unavailable)",
+            )
+        }
+        val ratio = move.average() / baselineAverage
+        val confirmed = ratio >= config.volumeConfirmationRatio
+        val label = if (confirmed) {
+            "Volume CONFIRMED (%.2fx baseline; threshold %.2fx)".format(Locale.US, ratio, config.volumeConfirmationRatio)
+        } else {
+            "Volume INSUFFICIENT (%.2fx baseline; threshold %.2fx)".format(Locale.US, ratio, config.volumeConfirmationRatio)
+        }
+        return VolumeState(
+            kind = if (confirmed) IntradayVolumeConfirmation.CONFIRMED else IntradayVolumeConfirmation.INSUFFICIENT,
+            ratio = ratio,
+            confirmed = confirmed,
+            label = label,
         )
     }
 

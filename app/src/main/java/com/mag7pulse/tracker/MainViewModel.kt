@@ -33,6 +33,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _quotes = MutableStateFlow<List<Quote>>(emptyList())
     val quotes: StateFlow<List<Quote>> = _quotes.asStateFlow()
 
+    private val tickerOrderRepository = TickerOrderRepository(SharedPreferencesTickerOrderStorage(app))
+    private val _tickerOrder = MutableStateFlow(tickerOrderRepository.reconcile())
+    val tickerOrder: StateFlow<List<String>> = _tickerOrder.asStateFlow()
+
     private val diagnosticsTracker = DiagnosticsTracker()
     val diagnostics: StateFlow<RefreshDiagnostics> = diagnosticsTracker.state
     val logs: StateFlow<List<LogEntry>> = ProcessLogger.entries
@@ -61,7 +65,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             enrichWithAlpaca(result)
         },
         onSuccess = { result, _ ->
-            _quotes.value = result.quotes
+            _quotes.value = ordered(result.quotes)
             SignalNotifier.check(getApplication(), result.quotes)
         },
         diagnostics = diagnosticsTracker,
@@ -69,7 +73,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val refreshState: StateFlow<RefreshState> = refreshController.state
 
     init {
+        _quotes.value = ordered(TICKERS.map { Repository.placeholderQuote(it) })
         ProcessLogger.log(LogCategory.REFRESH, "ViewModel started; auto-refresh every 30s")
+        ProcessLogger.log(LogCategory.REFRESH, "Watchlist order: ${_tickerOrder.value.joinToString(", ")}")
         if (credentialManager.isConfigured()) {
             ProcessLogger.log(LogCategory.PROVIDER, "Stored Alpaca credentials loaded; live data still requires validation")
         }
@@ -86,7 +92,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun publishPartial(updated: Quote) {
         val existing = _quotes.value.associateBy { it.symbol }.toMutableMap()
         existing[updated.symbol] = updated
-        _quotes.value = TICKERS.mapNotNull { existing[it.symbol] }
+        _quotes.value = ordered(existing.values)
+    }
+
+    private fun ordered(quotes: Collection<Quote>): List<Quote> {
+        val bySymbol = quotes.associateBy { it.symbol }
+        return _tickerOrder.value.mapNotNull { bySymbol[it] }
+    }
+
+    fun moveTicker(fromIndex: Int, toIndex: Int) {
+        _tickerOrder.value = tickerOrderRepository.move(fromIndex, toIndex)
+        _quotes.update { ordered(it) }
+        ProcessLogger.log(LogCategory.REFRESH, "Watchlist reordered: ${_tickerOrder.value.joinToString(", ")}")
+    }
+
+    fun resetTickerOrder() {
+        _tickerOrder.value = tickerOrderRepository.reset()
+        _quotes.update { ordered(it) }
+        ProcessLogger.log(LogCategory.REFRESH, "Watchlist order reset to default")
     }
 
     private suspend fun enrichWithAlpaca(result: FetchResult): FetchResult {

@@ -18,6 +18,10 @@ object IntradayNotifier {
     private const val CHANNEL = "intraday"
     private const val PREFS = "mag7"
     private val significant = setOf(
+        IntradayClassification.SUPPORT_APPROACHING,
+        IntradayClassification.SUPPORT_BREAKDOWN,
+        IntradayClassification.SUPPORT_RETEST,
+        IntradayClassification.POSSIBLE_FALSE_BREAKDOWN,
         IntradayClassification.UPWARD_MOMENTUM,
         IntradayClassification.DOWNWARD_MOMENTUM,
         IntradayClassification.REVERSAL_DEVELOPING,
@@ -69,7 +73,7 @@ object IntradayNotifier {
             (a.change15m?.let { String.format(java.util.Locale.US, "%+.2f%%", it) } ?: "n/a")
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Mag 7 Pulse intraday")
+            .setContentTitle("Mag Pulse intraday")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

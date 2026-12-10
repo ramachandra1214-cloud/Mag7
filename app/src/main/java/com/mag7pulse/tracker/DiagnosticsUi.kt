@@ -120,8 +120,8 @@ fun DiagnosticsScreen(
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(vertical = 4.dp))
-        Text("Diagnostics", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Actual refresh process state", color = TextSecondary, fontSize = 11.sp)
+        Text("Mag Pulse · Diagnostics", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Actual refresh process state · v1.5", color = TextSecondary, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(14.dp)) {
             Text(
@@ -129,7 +129,8 @@ fun DiagnosticsScreen(
                 color = if (diag.isRefreshing) Yellow else Green,
                 fontSize = 13.sp, fontWeight = FontWeight.Bold,
             )
-            Text("Auto-refresh: ${if (diag.autoRefreshActive) "active (30s)" else "inactive"}", color = TextSecondary, fontSize = 11.sp)
+            Text("Auto-refresh: ${if (diag.autoRefreshActive) "active (30s foreground)" else "inactive"}", color = TextSecondary, fontSize = 11.sp)
+            Text("Background WorkManager: minimum 15-minute periodic checks; not 30-second background updates.", color = TextSecondary, fontSize = 10.sp)
             Text("Started: ${diag.startedAtMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 11.sp)
             Text("Finished: ${diag.finishedAtMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 11.sp)
             Text("Duration: ${diag.durationMs?.let { "$it ms" } ?: "—"}", color = TextSecondary, fontSize = 11.sp)

@@ -1,8 +1,12 @@
 package com.mag7pulse.tracker.analysis
 
 enum class IntradayClassification {
-    UPWARD_MOMENTUM,
+    SUPPORT_APPROACHING,
+    SUPPORT_BREAKDOWN,
+    SUPPORT_RETEST,
+    POSSIBLE_FALSE_BREAKDOWN,
     DOWNWARD_MOMENTUM,
+    UPWARD_MOMENTUM,
     REVERSAL_DEVELOPING,
     MOMENTUM_WEAKENING,
     VOLATILITY_EXPANSION,
@@ -11,9 +15,21 @@ enum class IntradayClassification {
     INSUFFICIENT_DATA,
 }
 
+enum class IntradayVolumeConfirmation {
+    CONFIRMED,
+    INSUFFICIENT,
+    NOT_APPLICABLE,
+}
+
 enum class IntradayDirection { UP, DOWN, FLAT, UNKNOWN }
 
 enum class IntradayFlag {
+    SUPPORT_APPROACHING,
+    SUPPORT_BREAKDOWN,
+    SUPPORT_RETEST,
+    POSSIBLE_FALSE_BREAKDOWN,
+    DOWNWARD_MOMENTUM,
+    VOLUME_CONFIRMATION,
     VOLATILITY_EXPANSION,
     UNUSUAL_VOLUME,
     BREAKOUT,
@@ -33,6 +49,15 @@ data class IntradayConfig(
     val volatilityAtrRatio: Double = 1.5,
     val unusualVolumeRatio: Double = 2.0,
     val unusualVolumeMinMovePercent: Double = 0.20,
+    /** A breakdown needs this many consecutive completed closes below support. */
+    val supportBreakdownConfirmBars: Int = 2,
+    /** Small buffer below support so a one-tick breach is not called a breakdown. */
+    val supportBreakdownBufferPercent: Double = 0.05,
+    /** Price above support within this distance is approaching, not broken. */
+    val supportApproachPercent: Double = 0.50,
+    /** Volume is confirmed when the move's average volume is at least this multiple of its baseline. */
+    val volumeConfirmationRatio: Double = 1.2,
+    val volumeBaselineBars: Int = 20,
 )
 
 data class IntradayInput(
@@ -98,6 +123,25 @@ data class IntradayAnalysis(
     val timeframeConflict: Boolean = false,
     val timeframeSummary: String = "1m only",
     val sessionClosed: Boolean = false,
+    val lastPrice: Double? = null,
+    val supportLevel: Double? = null,
+    val supportSource: String = "unavailable",
+    val supportDistancePercent: Double? = null,
+    val supportApproaching: Boolean = false,
+    val supportRetest: Boolean = false,
+    val supportBreakdownActive: Boolean = false,
+    val supportBreakdownPercent: Double? = null,
+    val supportBreakdownAtMillis: Long? = null,
+    val supportBreakdownConfirmedAtMillis: Long? = null,
+    val supportRecovered: Boolean = false,
+    val supportRecoveryAtMillis: Long? = null,
+    val supportRecoveryPrice: Double? = null,
+    val supportRecoveryPercent: Double? = null,
+    val falseBreakdown: Boolean = false,
+    val downwardMomentum: Boolean = false,
+    val volumeConfirmation: IntradayVolumeConfirmation = IntradayVolumeConfirmation.NOT_APPLICABLE,
+    val volumeConfirmationRatio: Double? = null,
+    val volumeConfirmationLabel: String = "Volume not applicable",
 ) {
     val isAvailable: Boolean get() = classification != IntradayClassification.INSUFFICIENT_DATA
     val directionLabel: String
@@ -109,6 +153,38 @@ data class IntradayAnalysis(
         }
     val classificationLabel: String
         get() = classification.name.replace('_', ' ')
+    val dashboardLabel: String
+        get() = when (classification) {
+            IntradayClassification.SUPPORT_APPROACHING -> "SUPPORT APPROACHING"
+            IntradayClassification.SUPPORT_BREAKDOWN -> "SUPPORT BREAKDOWN"
+            IntradayClassification.SUPPORT_RETEST -> "SUPPORT RETEST"
+            IntradayClassification.POSSIBLE_FALSE_BREAKDOWN -> "POSSIBLE FALSE BREAKDOWN"
+            IntradayClassification.DOWNWARD_MOMENTUM -> "DOWNWARD MOMENTUM"
+            else -> classificationLabel
+        }
+    val compactLabel: String
+        get() = when (classification) {
+            IntradayClassification.SUPPORT_APPROACHING -> "NEAR SUPPORT"
+            IntradayClassification.SUPPORT_BREAKDOWN -> "SUPPORT BREAK"
+            IntradayClassification.SUPPORT_RETEST -> "SUPPORT RETEST"
+            IntradayClassification.POSSIBLE_FALSE_BREAKDOWN -> "FALSE BREAK"
+            IntradayClassification.DOWNWARD_MOMENTUM -> "DOWN MOMENTUM"
+            IntradayClassification.UPWARD_MOMENTUM -> "UP MOMENTUM"
+            else -> classificationLabel
+        }
+    val isSignificantEvent: Boolean
+        get() = classification in setOf(
+            IntradayClassification.SUPPORT_APPROACHING,
+            IntradayClassification.SUPPORT_BREAKDOWN,
+            IntradayClassification.SUPPORT_RETEST,
+            IntradayClassification.POSSIBLE_FALSE_BREAKDOWN,
+            IntradayClassification.DOWNWARD_MOMENTUM,
+            IntradayClassification.UPWARD_MOMENTUM,
+            IntradayClassification.REVERSAL_DEVELOPING,
+            IntradayClassification.MOMENTUM_WEAKENING,
+            IntradayClassification.VOLATILITY_EXPANSION,
+            IntradayClassification.UNUSUAL_VOLUME,
+        )
     val flagsLabel: String
         get() = flags.joinToString(" · ") { it.name.replace('_', ' ') }
 }

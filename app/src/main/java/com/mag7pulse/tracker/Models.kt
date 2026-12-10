@@ -1,5 +1,6 @@
 package com.mag7pulse.tracker
 
+import com.mag7pulse.tracker.analysis.ReferenceLevel
 import com.mag7pulse.tracker.analysis.SignalAnalysis
 import java.time.LocalDate
 import java.util.Locale
@@ -127,6 +128,8 @@ data class Quote(
     val sparkline: List<Double> = emptyList(),
     /** Independent intraday research layer. Never changes the daily signal. */
     val intraday: com.mag7pulse.tracker.analysis.IntradayAnalysis? = null,
+    /** Calculated historical reference levels, with method and status. */
+    val referenceLevels: List<ReferenceLevel> = emptyList(),
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean

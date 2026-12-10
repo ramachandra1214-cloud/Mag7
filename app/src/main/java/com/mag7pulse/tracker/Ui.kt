@@ -2,11 +2,13 @@ package com.mag7pulse.tracker
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -33,15 +40,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import com.mag7pulse.tracker.alpaca.AlpacaUiState
 import com.mag7pulse.tracker.alpaca.CredentialState
 import com.mag7pulse.tracker.analysis.HistoricalResearch
 import com.mag7pulse.tracker.analysis.IntradayAnalysis
+import com.mag7pulse.tracker.analysis.ReferenceLevel
+import com.mag7pulse.tracker.analysis.ReferenceLevelStatus
 import com.mag7pulse.tracker.analysis.ResearchPeriod
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 val Bg = Color(0xFF08090B)
 val Surface = Color(0xFF111318)
@@ -56,6 +69,9 @@ fun f2(v: Double) = String.format(Locale.US, "%,.2f", v)
 fun pct(v: Double) = String.format(Locale.US, "%+.2f%%", v)
 fun hm(ms: Long) = SimpleDateFormat("h:mm a", Locale.US).format(Date(ms))
 fun fullTime(ms: Long) = SimpleDateFormat("MMM d, h:mm:ss a", Locale.US).format(Date(ms))
+fun etTime(ms: Long) = SimpleDateFormat("h:mm:ss a", Locale.US).apply {
+    timeZone = TimeZone.getTimeZone("America/New_York")
+}.format(Date(ms))
 fun sigColor(s: Signal) = when (s) { Signal.CALL -> Green; Signal.PUT -> Red; Signal.WAIT -> Yellow }
 
 @Composable
@@ -111,11 +127,14 @@ fun App(vm: MainViewModel) {
                 { selected = it },
                 { showDiagnostics = true },
                 { showSettings = true },
+                vm::moveTicker,
+                vm::resetTickerOrder,
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MainScreen(
     quotes: List<Quote>,
@@ -125,18 +144,73 @@ fun MainScreen(
     onSelect: (String) -> Unit,
     onDiagnostics: () -> Unit,
     onSettings: () -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onResetOrder: () -> Unit,
 ) {
+    var dragSymbol by remember { mutableStateOf<String?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var dragJustFinished by remember { mutableStateOf(false) }
+    LaunchedEffect(dragJustFinished) {
+        if (dragJustFinished) {
+            delay(250)
+            dragJustFinished = false
+        }
+    }
+    val rowHeightPx = with(LocalDensity.current) { 68.dp.toPx() }
+    val activeEvent = quotes.mapNotNull { q -> q.intraday?.let { q to it } }
+        .firstOrNull { (_, a) -> a.isSignificantEvent }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        MainHeader(alpaca, onDiagnostics, onSettings)
+        MainHeader(alpaca, refresh, onRefresh, onDiagnostics, onSettings)
         ColumnHeader()
+        OrderHint(onResetOrder)
+        activeEvent?.let { (q, a) -> IntradayAlertBanner(q, a) }
         if (quotes.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Green, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
             }
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                items(quotes, key = { it.symbol }) { q ->
-                    QuoteRow(q) { onSelect(q.symbol) }
+                itemsIndexed(quotes, key = { _, q -> q.symbol }) { index, q ->
+                    val dragging = dragSymbol == q.symbol
+                    QuoteRow(
+                        q = q,
+                        modifier = Modifier
+                            .animateItemPlacement()
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
+                            .background(if (dragging) Surface else Color.Transparent)
+                            .pointerInput(q.symbol, quotes.size) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        dragSymbol = q.symbol
+                                        dragStartIndex = index
+                                        dragOffset = 0f
+                                        dragJustFinished = false
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                    },
+                                    onDragEnd = {
+                                        val target = (dragStartIndex + (dragOffset / rowHeightPx).roundToInt())
+                                            .coerceIn(0, quotes.lastIndex)
+                                        if (target != dragStartIndex) onMove(dragStartIndex, target)
+                                        dragSymbol = null
+                                        dragStartIndex = -1
+                                        dragOffset = 0f
+                                        dragJustFinished = true
+                                    },
+                                    onDragCancel = {
+                                        dragSymbol = null
+                                        dragStartIndex = -1
+                                        dragOffset = 0f
+                                        dragJustFinished = true
+                                    },
+                                )
+                            },
+                        onClick = { if (!dragJustFinished && dragSymbol == null) onSelect(q.symbol) },
+                    )
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
                 }
             }
@@ -146,16 +220,41 @@ fun MainScreen(
 }
 
 @Composable
-fun MainHeader(alpaca: AlpacaUiState, onDiagnostics: () -> Unit, onSettings: () -> Unit) {
+fun OrderHint(onResetOrder: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("HOLD + DRAG TO REORDER", color = TextSecondary, fontSize = 8.sp)
+        Spacer(Modifier.weight(1f))
+        Text(
+            "RESET ORDER",
+            color = Green,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onResetOrder() }.padding(4.dp),
+        )
+    }
+}
+
+@Composable
+fun MainHeader(
+    alpaca: AlpacaUiState,
+    refresh: RefreshState,
+    onRefresh: () -> Unit,
+    onDiagnostics: () -> Unit,
+    onSettings: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Mag 7 ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Mag ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text("11 tickers", color = TextSecondary, fontSize = 11.sp)
-        Spacer(Modifier.width(8.dp))
+        HeaderRefreshIcon(refresh, onRefresh)
+        Spacer(Modifier.width(6.dp))
         Text(
             if (alpaca.credentialState == CredentialState.VALID) "ALPACA" else "ALPACA OFF",
             color = if (alpaca.credentialState == CredentialState.VALID) Green else Yellow,
@@ -183,14 +282,19 @@ fun ColumnHeader() {
 }
 
 @Composable
-fun QuoteRow(q: Quote, onClick: () -> Unit) {
+fun QuoteRow(q: Quote, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(q.symbol, Modifier.weight(.13f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Column(Modifier.weight(.25f)) {
             Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${q.displaySource} · ${q.display?.qualityLabel ?: q.displayQuality.name}" +
+                    (q.displayTimestampMillis?.let { " · " + hm(it) } ?: ""),
+                color = TextSecondary, fontSize = 7.sp, maxLines = 1,
+            )
             extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 8.sp, maxLines = 1) }
         }
         Box(Modifier.weight(.12f), contentAlignment = Alignment.Center) { SignalBadge(q.signal) }
@@ -221,9 +325,11 @@ fun IntradayCell(a: IntradayAnalysis?, modifier: Modifier = Modifier) {
             Text("no data", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
             return
         }
-        val c = when (a.direction) {
-            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
-            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
+        val c = when {
+            a.falseBreakdown -> Yellow
+            a.supportBreakdownActive -> Red
+            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
+            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
             else -> Yellow
         }
         val arrow = when (a.direction) {
@@ -236,8 +342,9 @@ fun IntradayCell(a: IntradayAnalysis?, modifier: Modifier = Modifier) {
             color = c, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
         )
         Text(
-            a.classificationLabel,
-            color = TextSecondary, fontSize = 8.sp, maxLines = 1,
+            a.compactLabel,
+            color = if (a.supportBreakdownActive || a.falseBreakdown || a.supportApproaching || a.supportRetest) c else TextSecondary,
+            fontSize = 8.sp, maxLines = 1,
         )
     }
 }
@@ -261,6 +368,28 @@ fun SignalBadge(s: Signal, big: Boolean = false) {
     val c = sigColor(s)
     Box(Modifier.background(c.copy(alpha = 0.18f), RoundedCornerShape(6.dp)).padding(horizontal = if (big) 16.dp else 8.dp, vertical = if (big) 7.dp else 4.dp)) {
         Text(s.name, color = c, fontSize = if (big) 18.sp else 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun HeaderRefreshIcon(refresh: RefreshState, onRefresh: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape)
+            .clickable(enabled = !refresh.isRefreshing) { onRefresh() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (refresh.isRefreshing) {
+            CircularProgressIndicator(Modifier.size(20.dp), color = Green, strokeWidth = 2.dp)
+        } else {
+            Canvas(Modifier.size(20.dp)) {
+                val stroke = 2.2.dp.toPx()
+                drawArc(TextPrimary, -65f, 280f, false, style = Stroke(width = stroke, cap = StrokeCap.Round))
+                val x = size.width * 0.82f
+                val y = size.height * 0.18f
+                drawLine(TextPrimary, Offset(x - 4.dp.toPx(), y), Offset(x, y), stroke, StrokeCap.Round)
+                drawLine(TextPrimary, Offset(x, y), Offset(x, y + 5.dp.toPx()), stroke, StrokeCap.Round)
+            }
+        }
     }
 }
 
@@ -307,21 +436,42 @@ fun DetailScreen(
         Spacer(Modifier.height(8.dp))
         Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold)
         extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
+        q.intraday?.takeIf { it.isSignificantEvent }?.let {
+            Spacer(Modifier.height(12.dp))
+            IntradayAlertBanner(q, it)
+        }
         Spacer(Modifier.height(12.dp))
         PriceChart(q)
         Spacer(Modifier.height(14.dp))
         SignalBadge(q.signal, big = true)
-        Spacer(Modifier.height(16.dp))
+        Text(
+            "Daily ${q.signal.name} · ${q.display?.qualityLabel ?: q.displayQuality.name} · ${q.displaySource} · " +
+                (q.displayTimestampMillis?.let { fullTime(it) } ?: "timestamp unavailable"),
+            color = TextSecondary, fontSize = 10.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        DailyMetricsSection(q)
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ValueCard("Support", if (q.support > 0.0) "$" + f2(q.support) else "—", Red, Modifier.weight(1f))
             ValueCard("Resistance", if (q.resistance > 0.0) "$" + f2(q.resistance) else "—", Green, Modifier.weight(1f))
         }
+        Text("Support = previous completed session low · Resistance = previous completed session high", color = TextSecondary, fontSize = 9.sp)
         Spacer(Modifier.height(10.dp))
-        Text(updated?.let { "Last successful update ${fullTime(it)}" } ?: "Last successful update —", color = TextSecondary, fontSize = 11.sp)
+        Text(updated?.let { "Last successful update ${fullTime(it)} · provider ${q.displaySource}" } ?: "Last successful update — · provider ${q.displaySource}", color = TextSecondary, fontSize = 11.sp)
+        ExtendedHoursSection(q)
         Spacer(Modifier.height(18.dp))
+        Text("DAILY SIGNAL & ANALYSIS", color = TextSecondary, fontSize = 9.sp)
+        Text(
+            "${q.signal.name} · ${q.distanceText} · confidence ${q.analysis?.confidence?.let { "%.0f".format(it) } ?: "—"}/100",
+            color = sigColor(q.signal), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(6.dp))
         AnalysisSection(q.analysis)
         Spacer(Modifier.height(18.dp))
         IntradaySection(q.intraday)
+        Spacer(Modifier.height(18.dp))
+        ReferenceLevelsSection(q.referenceLevels)
         Spacer(Modifier.height(18.dp))
         ResearchSection(
             symbol = q.symbol,
@@ -341,6 +491,52 @@ fun DetailScreen(
 }
 
 @Composable
+fun IntradayAlertBanner(q: Quote, a: IntradayAnalysis) {
+    val color = when {
+        a.falseBreakdown -> Yellow
+        a.supportApproaching || a.supportRetest -> Yellow
+        a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
+        else -> Red
+    }
+    Column(
+        Modifier.fillMaxWidth().background(color.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+            .padding(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("INTRADAY ALERT · ${q.symbol}", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("DAILY ${q.signal.name} UNCHANGED", color = TextSecondary, fontSize = 8.sp)
+        }
+        Text(a.dashboardLabel, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        val support = a.supportLevel?.let { "Support $${f2(it)} (${a.supportSource})" } ?: "Support unavailable"
+        val actual = a.lastPrice?.let { "actual $${f2(it)}" } ?: "actual —"
+        Text("$support · $actual · ${a.supportDistancePercent?.let { pct(it) } ?: "—"}",
+            color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "${a.usedTimeframe?.label ?: "—"} completed bars · " +
+                "${a.supportBreakdownConfirmedAtMillis?.let { etTime(it) + " ET" } ?: a.lastCompletedBarMillis?.let { etTime(it) + " ET" } ?: "timestamp —"}",
+            color = TextSecondary, fontSize = 9.sp,
+        )
+        Text(
+            "Volume: ${a.volumeConfirmationLabel} · ${a.feedLabel}",
+            color = if (a.volumeConfirmation == com.mag7pulse.tracker.analysis.IntradayVolumeConfirmation.CONFIRMED) Green else Yellow,
+            fontSize = 9.sp,
+        )
+        if (a.supportBreakdownActive || a.falseBreakdown || a.supportRetest) {
+            Text(
+                if (a.falseBreakdown) {
+                    "Recovered above support at ${a.supportRecoveryPrice?.let { "$${f2(it)}" } ?: "—"} · active breakdown cleared"
+                } else if (a.supportRetest) {
+                    "Broken support is being retested from below · breakdown remains active"
+                } else {
+                    "Confirmed by completed candles; watch for recovery above the level"
+                },
+                color = TextSecondary, fontSize = 9.sp,
+            )
+        }
+    }
+}
+@Composable
 fun IntradaySection(a: IntradayAnalysis?) {
     Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(14.dp)) {
         Text("INTRADAY INTELLIGENCE", color = TextSecondary, fontSize = 9.sp)
@@ -350,13 +546,82 @@ fun IntradaySection(a: IntradayAnalysis?) {
             Text("Configure Alpaca credentials in the ALPACA settings screen. The daily signal is unchanged.", color = TextSecondary, fontSize = 10.sp)
             return
         }
-        Text(a.classificationLabel, color = when (a.direction) {
-            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
-            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
+        if (a.classification == com.mag7pulse.tracker.analysis.IntradayClassification.INSUFFICIENT_DATA) {
+            Text("INSUFFICIENT DATA", color = Yellow, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("No completed, fresh candles are available. No intraday condition is confirmed.", color = TextSecondary, fontSize = 10.sp)
+            a.reasons.firstOrNull()?.let { Text(it, color = TextSecondary, fontSize = 9.sp) }
+            return
+        }
+        Text(a.dashboardLabel, color = when {
+            a.falseBreakdown -> Yellow
+            a.supportBreakdownActive -> Red
+            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
+            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
             else -> Yellow
         }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("${a.directionLabel} · ${a.feedLabel}", color = TextSecondary, fontSize = 10.sp)
         if (a.flags.isNotEmpty()) Text(a.flagsLabel, color = Yellow, fontSize = 9.sp)
+        if (a.supportLevel != null) {
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().background(Bg, RoundedCornerShape(7.dp)).padding(9.dp)) {
+                Text("SUPPORT BREAKDOWN MONITOR", color = TextSecondary, fontSize = 8.sp)
+                Text(
+                    "Support ${f2(a.supportLevel)} · ${a.supportSource}",
+                    color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Actual ${a.lastPrice?.let { "$" + f2(it) } ?: "—"} · " +
+                        "distance ${a.supportBreakdownPercent?.let { pct(it) } ?: "—"} · " +
+                        "30m ${a.change30m?.let { pct(it) } ?: "—"}",
+                    color = TextPrimary, fontSize = 10.sp,
+                )
+                when {
+                    a.supportRetest -> Text(
+                        "SUPPORT RETEST · broken support is being tested from below · breakdown remains active · " +
+                            "${a.lastCompletedBarMillis?.let { etTime(it) } ?: "—"} ET · ${a.usedTimeframe?.label ?: "—"}",
+                        color = Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    )
+                    a.supportBreakdownActive -> Text(
+                        "SUPPORT BREAKDOWN CONFIRMED · ${a.supportBreakdownConfirmedAtMillis?.let { etTime(it) } ?: "—"} ET · " +
+                            "${a.usedTimeframe?.label ?: "—"} · ${a.feedLabel}",
+                        color = Red, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    )
+                    a.falseBreakdown -> Text(
+                        "POSSIBLE FALSE BREAKDOWN · recovered ${a.supportRecoveryAtMillis?.let { etTime(it) } ?: "—"} ET " +
+                            "at ${a.supportRecoveryPrice?.let { "$" + f2(it) } ?: "—"} " +
+                            "(${a.supportRecoveryPercent?.let { pct(it) } ?: "—"} above support)",
+                        color = Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    )
+                    a.supportApproaching -> Text(
+                        "SUPPORT APPROACHING · ${a.supportDistancePercent?.let { pct(it) } ?: "—"} above support · " +
+                            "not yet confirmed as broken",
+                        color = Yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    )
+                    else -> Text(
+                        "No confirmed support breakdown. Last completed bar ${a.lastCompletedBarMillis?.let { etTime(it) } ?: "—"} ET.",
+                        color = TextSecondary, fontSize = 10.sp,
+                    )
+                }
+                if (a.downwardMomentum) {
+                    Text(
+                        "DOWNWARD MOMENTUM confirmed by completed ${a.usedTimeframe?.label ?: "—"} candles.",
+                        color = Red, fontSize = 9.sp,
+                    )
+                }
+                if (a.volumeConfirmation != com.mag7pulse.tracker.analysis.IntradayVolumeConfirmation.NOT_APPLICABLE) {
+                    Text(
+                        a.volumeConfirmationLabel,
+                        color = if (a.volumeConfirmation == com.mag7pulse.tracker.analysis.IntradayVolumeConfirmation.CONFIRMED) Green else Yellow,
+                        fontSize = 9.sp,
+                    )
+                }
+                Text(
+                    "First completed close below ${a.supportBreakdownAtMillis?.let { etTime(it) } ?: "—"} ET · " +
+                        "confirmed ${a.supportBreakdownConfirmedAtMillis?.let { etTime(it) } ?: "—"} ET",
+                    color = TextSecondary, fontSize = 8.sp,
+                )
+            }
+        }
         Text(
             if (a.timeframeConflict) "TIMEFRAME CONFLICT — ${a.timeframeSummary}; primary metrics use ${a.usedTimeframe?.label ?: "—"}"
             else "Timeframes: ${a.timeframeSummary}",
@@ -371,16 +636,27 @@ fun IntradaySection(a: IntradayAnalysis?) {
             MiniMetric("30m", a.change30m, Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
-        Text("EMA9 ${a.ema9?.let { f2(it) } ?: "—"} · EMA20 ${a.ema20?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("Directions: ${a.timeframeDirections.entries.joinToString(" · ") { "${it.key} ${it.value.name}" }.ifEmpty { "unavailable" }}", color = TextSecondary, fontSize = 9.sp)
+        Text("EMA9 ${a.ema9?.let { f2(it) } ?: "—"} · EMA20 ${a.ema20?.let { f2(it) } ?: "—"} · MACD hist ${a.macdHistogram?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
         Text("RSI ${a.rsi?.let { f2(it) } ?: "—"} · VWAP ${a.sessionVwap?.let { f2(it) } ?: "—"} · RelVol ${a.relativeVolume?.let { String.format(Locale.US, "%.2fx", it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
-        Text("ATR ${a.atrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · Freshness ${a.freshnessMillis?.let { "${it / 1000}s" } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("ATR ${a.atrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · Intraday high ${a.intradayHigh?.let { f2(it) } ?: "—"} · low ${a.intradayLow?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("Support ref ${a.support?.let { f2(it) } ?: "—"} · Resistance ref ${a.resistance?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+        Text("Breakout ${yesNo(a.breakout)} · Failed breakout ${yesNo(a.failedBreakout)} · Reversal ${yesNo(a.reversalDeveloping)}", color = TextSecondary, fontSize = 10.sp)
         Text("Completed ${a.completedBars} ${a.usedTimeframe?.label ?: "—"} bars · ${a.availableTimeframes.joinToString("/")} available", color = TextSecondary, fontSize = 9.sp)
+        Text(
+            "Confirmed using completed candles only · provider ${a.feedLabel} · bar ${a.lastCompletedBarMillis?.let { fullTime(it) } ?: "—"} · " +
+                "retrieved ${fullTime(a.retrievalTimestampMillis)} · freshness ${a.freshnessMillis?.let { "${it / 1000}s" } ?: "—"}",
+            color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp,
+        )
         if (a.provisional) Text("PROVISIONAL — current candle is incomplete and excluded from the confirmed classification", color = Yellow, fontSize = 9.sp)
         Spacer(Modifier.height(6.dp))
-        a.reasons.take(6).forEach { Text("• $it", color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp) }
+        a.reasons.forEach { Text("• $it", color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp) }
         if (a.missingTimeframes.isNotEmpty()) Text("Missing: ${a.missingTimeframes.joinToString(", ")}", color = TextSecondary, fontSize = 9.sp)
     }
 }
+
+@Composable
+fun yesNo(value: Boolean) = if (value) "yes" else "no"
 
 @Composable
 fun MiniMetric(label: String, value: Double?, modifier: Modifier = Modifier) {
@@ -425,8 +701,13 @@ fun ResearchTab(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun ResearchBody(r: HistoricalResearch) {
     Text("${r.period.label} · ${r.actualRange} · ${r.sampleLabel}", color = TextSecondary, fontSize = 10.sp)
-    Text("${r.feedLabel} · ${r.barsUsed} bars", color = TextSecondary, fontSize = 9.sp)
-    if (r.insufficientSample) Text("INSUFFICIENT SAMPLE — no gaps filled", color = Yellow, fontSize = 9.sp)
+    Text(
+        "Sample: ${r.sessionsUsed}/${r.requestedSessions} sessions · ${r.barsUsed} completed bars · " +
+            "first ${r.firstSession ?: "—"} · last ${r.lastSession ?: "—"}",
+        color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp,
+    )
+    Text("${r.feedLabel} · retrieved ${fullTime(r.retrievalTimestampMillis)}", color = TextSecondary, fontSize = 9.sp)
+    if (r.insufficientSample) Text("INSUFFICIENT SAMPLE — no gaps filled or extrapolated", color = Yellow, fontSize = 9.sp)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         MiniValue("Volatility", r.historicalVolatilityPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—", Modifier.weight(1f))
@@ -435,10 +716,12 @@ fun ResearchBody(r: HistoricalResearch) {
     }
     Spacer(Modifier.height(6.dp))
     Text("Avg up ${r.averageUpMovePercent?.let { pct(it) } ?: "—"} · Avg down ${r.averageDownMovePercent?.let { pct(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
-    Text("Max up ${r.maximumUpMovePercent?.let { pct(it) } ?: "—"} · Max down ${r.maximumDownMovePercent?.let { pct(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Text("Max up ${r.maximumUpMovePercent?.let { pct(it) } ?: "—"} at ${r.maximumUpAtMillis?.let { fullTime(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Text("Max down ${r.maximumDownMovePercent?.let { pct(it) } ?: "—"} at ${r.maximumDownAtMillis?.let { fullTime(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
     Text("Avg absolute 30m ${r.averageAbsoluteMovePercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—"} · ${r.reversalSessions}/${r.reversalSampleSessions} reversal sessions", color = TextSecondary, fontSize = 10.sp)
-    Text("Support ${r.support?.let { f2(it) } ?: "—"} · Resistance ${r.resistance?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+    Text("Support reference ${r.support?.let { f2(it) } ?: "—"} · Resistance reference ${r.resistance?.let { f2(it) } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
     Spacer(Modifier.height(4.dp))
+    r.reasons.forEach { Text("• $it", color = TextSecondary, fontSize = 9.sp, lineHeight = 13.sp) }
     Text("Descriptive statistics only; not a forecast or price target. No options instructions.", color = TextSecondary, fontSize = 9.sp)
 }
 
@@ -447,6 +730,71 @@ fun MiniValue(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier.background(Bg, RoundedCornerShape(6.dp)).padding(6.dp)) {
         Text(label, color = TextSecondary, fontSize = 8.sp)
         Text(value, color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun DailyMetricsSection(q: Quote) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MiniValue("OPEN", q.open.takeIf { it > 0.0 }?.let { "$" + f2(it) } ?: "—", Modifier.weight(1f))
+        MiniValue("DAY HIGH", q.dayHigh.takeIf { it > 0.0 }?.let { "$" + f2(it) } ?: "—", Modifier.weight(1f))
+        MiniValue("DAY LOW", q.dayLow.takeIf { it > 0.0 }?.let { "$" + f2(it) } ?: "—", Modifier.weight(1f))
+        MiniValue("PREV CLOSE", q.prevClose.takeIf { it > 0.0 }?.let { "$" + f2(it) } ?: "—", Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun ExtendedHoursSection(q: Quote) {
+    if (q.extendedSnapshots.isEmpty()) return
+    Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(10.dp)) {
+        Text("EXTENDED HOURS · VALID TIMESTAMPED PRICES ONLY", color = TextSecondary, fontSize = 8.sp)
+        q.extendedSnapshots.forEach { s ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(s.sessionLabel, color = TextSecondary, fontSize = 10.sp)
+                Text(
+                    (s.price?.let { "$" + f2(it) } ?: "—") +
+                        (s.changePct?.let { " (" + pct(it) + ")" } ?: ""),
+                    color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "${s.timestampMillis?.let { hm(it) } ?: "—"} · ${s.source} · ${s.qualityLabel}",
+                    color = TextSecondary, fontSize = 8.sp,
+                )
+            }
+        }
+        Text("Extended-hours prices never change the daily signal.", color = TextSecondary, fontSize = 8.sp)
+    }
+}
+
+@Composable
+fun ReferenceLevelsSection(levels: List<ReferenceLevel>) {
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Text("HISTORICAL REFERENCE LEVELS", color = TextSecondary, fontSize = 9.sp)
+        Text("Calculated context, not guaranteed bounce prices or forecasts.", color = TextSecondary, fontSize = 9.sp)
+        if (levels.isEmpty()) {
+            Text("Reference levels unavailable.", color = Yellow, fontSize = 11.sp)
+            return
+        }
+        levels.take(10).forEach { level ->
+            val color = when (level.status) {
+                ReferenceLevelStatus.BROKEN -> Red
+                ReferenceLevelStatus.RETESTED -> Yellow
+                ReferenceLevelStatus.STALE -> TextSecondary
+                ReferenceLevelStatus.CURRENT -> TextPrimary
+            }
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${level.kind.name.replace('_', ' ')} · $${f2(level.price)}", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(level.status.name, color = color, fontSize = 9.sp)
+                }
+                Text("${level.method} · ${level.period}", color = TextSecondary, fontSize = 9.sp)
+                Text(
+                    "${level.source} · ${level.timestampMillis?.let { fullTime(it) } ?: "timestamp unavailable"} · ${level.detail}",
+                    color = TextSecondary, fontSize = 8.sp, lineHeight = 12.sp,
+                )
+            }
+        }
     }
 }
 

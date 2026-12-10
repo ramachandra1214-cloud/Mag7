@@ -73,7 +73,7 @@ object SignalNotifier {
         )
         val n = NotificationCompat.Builder(c, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Mag 7 Pulse")
+            .setContentTitle("Mag Pulse")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

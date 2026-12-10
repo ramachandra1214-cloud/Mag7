@@ -1,8 +1,9 @@
-# Mag 7 Pulse 1.4 — Test Results
+# Mag Pulse 1.5 — Test Results
 
 Date: 2026-12-10 (America/New_York build host)
 Project: `/workspace/project/Mag7`
-Branch: `v1.4-intraday`
+Branch: `v1.5-consolidated`
+Package: `com.mag7pulse.tracker`
 
 ## Normal unit test run
 
@@ -16,20 +17,81 @@ Result:
 
 ```text
 BUILD SUCCESSFUL
-139 tests completed
+161 tests completed
 0 failures
 0 errors
 5 skipped (opt-in integration tests)
-21 test result XML files
+24 test result XML files
 ```
 
-The skipped tests are opt-in network/backtest/audit tests:
+The skipped tests remain opt-in network/backtest/audit tests:
 
 - `LiveProviderIntegrationTest.liveFetchCoversAllElevenTickersWithAnalysis`
 - `BacktestIntegrationTest.realDataBacktestAcrossAllElevenTickers`
 - `EngineAuditIntegrationTest.multiTimeframeRejectionAudit`
 - `EngineAuditIntegrationTest.dailyOnlyRejectionAudit`
 - `PolicyValidationIntegrationTest.chronologicalPolicyComparison`
+
+## New and updated tests for v1.5
+
+### Watchlist and custom order
+
+`TickerOrderTest` covers:
+
+- all 11 symbols in the default order;
+- duplicate and unknown symbols removed, missing symbols appended;
+- moving SPY to the first position;
+- order surviving repository re-creation (app restart model);
+- reset restoring and persisting the default order;
+- repeated reads/reconciliation, representing automatic refreshes, not changing
+  the user order;
+- moving to the same position remaining stable.
+
+`UiFormatTest` also verifies that every watchlist symbol has its own unavailable
+placeholder with `WAIT`, no live signal, `NO DATA` source and no invented
+intraday result. It verifies 22 independent research keys (11 symbols × 14D/30D).
+
+### Refresh
+
+`RefreshControllerTest` now covers:
+
+- manual refresh while the 30-second automatic loop is active;
+- automatic refresh continuing after a manual refresh;
+- no overlapping request while one is running;
+- spinner/refresh-state transitions;
+- last successful timestamp preservation on partial failure and failure;
+- diagnostics per-symbol success/failure.
+
+### Intraday support events
+
+`IntradaySupportBreakdownTest` uses a deterministic synthetic SPY fixture:
+
+- start near $724, support near $713;
+- 30-minute completed-candle decline below $713;
+- daily engine result remains `WAIT`;
+- intraday classification is `SUPPORT_BREAKDOWN`;
+- the quote model exposes both `WAIT` and the intraday alert;
+- support level, actual price, percentage distance, confirmation timestamp,
+  timeframe, feed and volume state are present;
+- elevated volume is `CONFIRMED`; normal volume is `INSUFFICIENT`;
+- `SUPPORT_APPROACHING` is detected without claiming a breakdown;
+- `SUPPORT_RETEST` is detected while the breakdown remains active;
+- `POSSIBLE_FALSE_BREAKDOWN` clears the active breakdown after recovery;
+- an incomplete candle below support is rejected;
+- stale bars and insufficient bars produce `INSUFFICIENT_DATA` and no confirmed
+  breakdown.
+
+The fixture is synthetic. It is not a statement about a current market price.
+
+### Reference levels and notifications
+
+`ReferenceLevelTest` verifies method, period, source, timestamp and status for
+previous-session and swing levels, VWAP, stale levels, unavailable prices and the
+absence of “safe to” / “will bounce” language.
+
+`NotifierTest` verifies that support approaching, breakdown, retest and false
+breakdown classifications are significant, while repeated identical states are
+suppressed.
 
 ## Live Yahoo / Stooq run
 
@@ -41,57 +103,26 @@ MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
 ```
 
 Result: **BUILD SUCCESSFUL**. The live test fetched all eleven symbols from
-Yahoo and verified that every displayed extended-hours snapshot had a real
-timestamp and price. The repository reported one warning: `[Stooq unavailable]`.
+Yahoo and returned real provider data or an explicit no-data result. The live
+SPY observation at test time was regular `711.225` with previous-session support
+`714.55` and resistance `727.64`; the daily signal was `WAIT`. That is exactly
+the kind of case the intraday layer is designed to report separately.
 
-Stooq's keyless quote endpoint now returns HTTP 404, and its historical endpoint
-returns a JavaScript browser-verification page. A direct probe on 2026-12-10
-confirmed this external change. Stooq CSV parsing, previous-day selection and
-Yahoo-plus-Stooq merge logic remain covered by unit tests, but live Stooq data
-was not available. This is an external provider blocker, not a build failure,
-and no mock price was substituted.
-
-Sample live output (2026-12-10):
-
-```text
-AAPL  regular=348.60  signal=WAIT  support=348.14  resistance=353.85  pre=348.06
-MSFT  regular=455.055 signal=WAIT  support=453.55  resistance=470.88  pre=452.42
-NVDA  regular=128.435 signal=WAIT  support=128.76  resistance=134.39  pre=130.83
-AMZN  regular=253.80  signal=WAIT  support=254.09  resistance=260.80  pre=254.61
-META  regular=660.39  signal=WAIT  support=639.75  resistance=662.75  pre=656.93
-GOOGL regular=276.91  signal=WAIT  support=278.36  resistance=285.12  pre=279.49
-TSLA  regular=355.55  signal=WAIT  support=348.17  resistance=361.20  pre=349.30
-SPY   regular=716.11  signal=WAIT  support=714.55  resistance=727.64  pre=717.33
-VEEV  regular=272.08  signal=WAIT  support=271.78  resistance=280.39  pre=273.84
-GLD   and SLV were also returned; see the XML report for the full rows.
-```
-
-All eleven symbols returned real Yahoo provider data. WAIT is a valid result
-when the policy gates are not met; it is not a test failure. The Stooq warning
-is reported above rather than hidden.
-
-## New and updated tests
-
-- `AlpacaClientTest` — parser, IEX/SIP separation, 15-minute SIP clamp, independent
-  per-symbol verification, 401 handling, credentials in headers only.
-- `CredentialManagerTest` — secret redaction, session-only default, persistent
-  vault semantics, blank input rejection.
-- `IntradayEngineTest` — upward/downward momentum, reversal, weakening,
-  volatility expansion, unusual volume, insufficient data, session close,
-  timeframe conflict reporting, notification dedupe.
-- `HistoricalResearchTest` — 14/30 session windows, SIP-only bars, pre/post
-  exclusion, no gap filling, insufficient sample, reversal statistics.
-- `ExchangeCalendarTest` — weekends, holidays, normal and early closes.
-- Existing `RepositoryTest`, `DiagnosticsTest`, `UiFormatTest`, `AnalysisEngineTest`,
-  `BacktestTest`, `DecisionDiagnosticsTest` updated for the eleven-instrument
-  watchlist and LIVE/DELAYED/MOCK DATA labels.
+The repository warning was `[Stooq unavailable]`. Stooq's keyless quote endpoint
+returned HTTP 404 and its historical endpoint returned a JavaScript
+browser-verification page during validation. Stooq CSV parsing, previous-day
+selection and Yahoo-plus-Stooq merge logic remain covered by unit tests, but
+live Stooq data was not available. This is an external provider blocker, not a
+build failure, and no mock price was substituted.
 
 ## Not tested
 
 - No physical Android device or emulator was attached (`adb devices` returned an
-  empty list). Installation, runtime rendering, notification delivery and
-  WorkManager execution on hardware were **not** tested.
-- No live Alpaca request was made because no Alpaca credentials were supplied to
-  this environment. Alpaca request construction, feed separation, SIP delay and
-  error handling are covered with an in-process fake transport.
+  empty list). Installation, runtime rendering, drag gestures, notification
+  delivery and WorkManager execution on hardware were **not** tested.
+- No Alpaca credentials were supplied, so no live authenticated Alpaca request
+  was made. Alpaca request construction, feed separation, SIP delay and error
+  handling are covered with the existing in-process fake transport tests.
 - No end-to-end 14D/30D SIP request was made without credentials.
+- The Compose UI was compiled and its state models were unit-tested. Pixel-level
+  UI tests and physical-device accessibility tests were not run.

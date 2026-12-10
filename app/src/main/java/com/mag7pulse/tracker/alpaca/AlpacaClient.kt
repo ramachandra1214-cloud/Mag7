@@ -88,7 +88,7 @@ class AlpacaClient(
         val headers = mapOf(
             "APCA-API-KEY-ID" to credentials.keyId,
             "APCA-API-SECRET-KEY" to credentials.secret,
-            "User-Agent" to "Mag7Pulse/1.4",
+            "User-Agent" to "MagPulse/1.5",
         )
         val response = transport.execute(builder.toString(), headers)
         if (response.status !in 200..299) {

@@ -4,6 +4,7 @@ import com.mag7pulse.tracker.analysis.AnalysisInput
 import com.mag7pulse.tracker.analysis.CandleSeries
 import com.mag7pulse.tracker.analysis.MarketAnalysisEngine
 import com.mag7pulse.tracker.analysis.MarketDataValidator
+import com.mag7pulse.tracker.analysis.ReferenceLevelCalculator
 import com.mag7pulse.tracker.analysis.Timeframe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -220,6 +221,14 @@ object Repository {
             warnings = warnings,
             analysis = analysis,
             sparkline = sparkline,
+            referenceLevels = ReferenceLevelCalculator.build(
+                levels = levels,
+                daily = daily,
+                m5 = m5,
+                currentPrice = regularPrice,
+                nowMillis = now,
+                source = provider,
+            ),
         )
     }
 
@@ -291,6 +300,8 @@ object Repository {
         ProcessLogger.log(LogCategory.REFRESH, "Refresh finished: ${quotes.count { it.displayPrice != null }}/${TICKERS.size} with regular prices")
         FetchResult(quotes, warnings, failures.toMap())
     }
+
+    internal fun placeholderQuote(t: Ticker): Quote = emptyQuote(t)
 
     private fun emptyQuote(t: Ticker): Quote {
         val input = AnalysisInput(t.symbol, System.currentTimeMillis(), 0.0, null, null, null, null, null, null, null, null)

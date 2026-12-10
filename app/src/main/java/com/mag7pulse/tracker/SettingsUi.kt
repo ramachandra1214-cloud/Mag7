@@ -67,7 +67,9 @@ fun AlpacaSettingsScreen(
     ) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickableNoRipple(onBack))
         Spacer(Modifier.height(12.dp))
-        Text("Alpaca Market Data", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Mag Pulse", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("1.5 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Alpaca Market Data", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Read-only market data. No trading, orders or account changes.", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
         StatusLine(state)
@@ -153,6 +155,13 @@ fun AlpacaSettingsScreen(
         Text(
             "Alpaca Basic: IEX is partial-market real-time. SIP history is consolidated but delayed at least 15 minutes. " +
                 "The two feeds are never silently substituted.",
+            color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("About Mag Pulse", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Mag Pulse 1.5 · package com.mag7pulse.tracker. Informational market research only; " +
+                "no options instructions, trade recommendations or guaranteed price levels.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
     }

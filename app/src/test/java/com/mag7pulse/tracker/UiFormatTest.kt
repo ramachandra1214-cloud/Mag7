@@ -1,5 +1,6 @@
 package com.mag7pulse.tracker
 
+import com.mag7pulse.tracker.analysis.ResearchPeriod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,6 +59,26 @@ class UiFormatTest {
         assertFalse(line.contains("After"))
         assertFalse(line.contains("Overnight"))
         assertFalse(line.contains("NOT AVAILABLE"))
+    }
+
+    @Test fun everyWatchlistSymbolHasAnIndependentUnavailablePlaceholder() {
+        TICKERS.forEach { t ->
+            val q = Repository.placeholderQuote(t)
+            assertEquals(t.symbol, q.symbol)
+            assertEquals(t.name, q.name)
+            assertEquals(Signal.WAIT, q.signal)
+            assertFalse(q.signalAvailable)
+            assertEquals(Sources.NONE, q.displaySource)
+            assertEquals(null, q.intraday)
+        }
+    }
+
+    @Test fun researchKeysAreIndependentPerSymbolAndPeriod() {
+        val keys = TICKERS.flatMap { t ->
+            listOf(researchKey(t.symbol, ResearchPeriod.D14), researchKey(t.symbol, ResearchPeriod.D30))
+        }
+        assertEquals(22, keys.size)
+        assertEquals(22, keys.distinct().size)
     }
 
     @Test fun elevenTickersAreExact() {

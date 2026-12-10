@@ -1,17 +1,38 @@
-# Mag 7 Pulse 1.4 — Build Report
+# Mag Pulse 1.5 — Build Report
 
 Date: 2026-12-10
 Repository: `ramachandra1214-cloud/Mag7`
-Branch: `v1.4-intraday`
+Branch: `v1.5-consolidated`
+Starting branch: `v1.4-intraday`
+Starting commit: `ab3a2aa` (`Remove self-referential ZIP hash from build report`)
 Package: `com.mag7pulse.tracker`
-Version: `1.4` (versionCode `5`)
+Version: `1.5` (versionCode `6`)
 Build type: debug
+Official display name: **Mag Pulse**
+
+## Feature comparison: v1.3 vs v1.4 vs v1.5
+
+| Area | v1.3 | v1.4 | v1.5 |
+|---|---|---|---|
+| Watchlist | 8 symbols | 11 symbols, but reduced main-screen experience | All 11 always represented, including unavailable placeholders |
+| Daily signal | Full analysis/detail | Retained, but crowded by new sections | Retained and restored with explicit daily metrics, provider, quality and timestamps |
+| Detail chart | Daily chart | Retained | Retained with daily open/high/low/prev close and reference levels |
+| Extended hours | Valid timestamped values | Retained in one line | Dedicated section with price, change, timestamp, source and quality |
+| Intraday | None | Alpaca IEX layer, limited support-event visibility | Full layer plus explicit approaching/breakdown/retest/false-breakdown banner |
+| Historical research | None | 14D/30D SIP statistics | Retained, with actual sample/dates, max-move timestamps and reasons |
+| Ticker order | Fixed | Fixed/provider order | Long-press drag/drop, persistent, reset |
+| Manual refresh | Footer icon | Footer icon only | Header icon plus footer, spinner and timestamp |
+| App name | Mag 7 Pulse | Mag 7 Pulse | Mag Pulse |
+
+The useful v1.3 detail information was not removed to shorten the screen. The
+v1.5 detail screen keeps the older daily analysis and decision diagnostics and
+adds the v1.4 intraday/research material.
 
 ## Result
 
 ```text
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
-BUILD SUCCESSFUL — 139 tests, 0 failures, 0 errors, 5 opt-in tests skipped
+BUILD SUCCESSFUL — 161 tests, 0 failures, 0 errors, 5 opt-in tests skipped
 
 ./gradlew :app:assembleDebug --no-daemon --console=plain
 BUILD SUCCESSFUL
@@ -21,128 +42,114 @@ APK:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
-8,855,024 bytes
-SHA-256 34d8518c98e2bd487d05b8fc0d5e0a18d80caa72cf78819e769ba5093709fc88
+8,709,810 bytes
+SHA-256 f8d9997dab6470966dc3b90284ba14388480413271384b10afa02514f0b52b25
 ```
 
 `aapt dump badging`:
 
 ```text
-package: name='com.mag7pulse.tracker' versionCode='5' versionName='1.4'
+package: name='com.mag7pulse.tracker' versionCode='6' versionName='1.5'
 compileSdkVersion='34'
 sdkVersion:'26'
 targetSdkVersion:'34'
+application-label:'Mag Pulse'
 launchable-activity: com.mag7pulse.tracker.MainActivity
 ```
 
-`apksigner verify --verbose`:
+`apksigner verify --print-certs`:
 
 ```text
-Verifies
-Verified using v2 scheme (APK Signature Scheme v2): true
-Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest:
+384d475b4f0642bec460da2026aca263c5b68692c8679a6c930dcb1cd43ea3fa
 ```
 
-The APK contains no `PKTEST`, private-key or example credential material. A
-search of the unpacked APK for common key patterns returned no matches.
+The v1.4 release APK was downloaded and inspected. It has the same package,
+same certificate SHA-256 digest and versionCode 5. v1.5 has versionCode 6, so an
+in-place upgrade is compatible. No uninstall is required to keep app data.
 
 ## What was fixed or completed
 
-### Build and compatibility
+### Watchlist and ordering
 
-- Added `Timeframe.M1` with a one-minute freshness limit for intraday bars.
-- Added a testable Alpaca HTTP transport abstraction so request construction,
-  feed selection and error handling can be tested without Android or a network.
-- Kept the app fully buildable without Alpaca credentials.
-- Preserved the v1.3 daily signal path and the Yahoo-primary/Stooq-fallback data
-  rules.
+- All 11 symbols are initialized as explicit unavailable placeholders, so a
+  provider failure cannot make a ticker disappear.
+- Added `TickerOrderRepository` and `SharedPreferencesTickerOrderStorage`.
+- Long-press drag/drop uses stable symbol keys and `animateItemPlacement`.
+- A completed drag suppresses the row click, preventing accidental detail opens.
+- Order survives refreshes because both partial and complete quote publication
+  pass through the saved order.
+- Added a visible `RESET ORDER` action.
 
-### Intraday layer
+### Manual refresh
 
-- Added intraday models, engine and UI.
-- Added completed-bar-only metrics for 5m/10m/15m/30m change, EMA9/20, RSI14,
-  MACD histogram, session VWAP, relative volume, ATR, range expansion, swing
-  levels, breakouts, failed breakouts and prior-day level rejection.
-- Added descriptive classifications for upward/downward momentum, developing
-  reversal, weakening momentum, volatility expansion, unusual volume, no clear
-  direction and insufficient data.
-- Added explicit 1m/5m/15m direction reporting. Disagreement is labelled
-  `TIMEFRAME CONFLICT`; the primary timeframe is named, not silently selected.
-- The daily CALL/PUT/WAIT signal is unchanged by intraday results.
+- Added a visible header refresh icon in addition to the existing footer control.
+- Both show a spinner while refreshing.
+- Manual and automatic refreshes share the existing `RefreshController` mutex;
+  overlapping requests are ignored.
+- The last successful update timestamp remains in the footer.
+- Manual refresh does not stop or disable the 30-second foreground loop.
+- WorkManager remains a 15-minute background safety net, with its limitations
+  stated in the UI and documentation.
 
-### Alpaca integration
+### Intraday support events
 
-- Added a read-only client for `GET /v2/stocks/bars`.
-- No trading, order, position or account endpoint exists.
-- Added independent IEX and SIP calls. IEX is labelled partial-market real-time;
-  SIP is labelled consolidated and 15-minute delayed.
-- SIP end times are clamped to `now - 15 minutes`.
-- Added per-symbol verification so one successful symbol does not mark the rest
-  as verified.
-- Added credential redaction and sanitized error handling.
-- Added tests for feed separation, SIP clamp, independent symbols, 401 handling
-  and headers-only credentials.
+- Added `SUPPORT_APPROACHING`, `SUPPORT_BREAKDOWN`, `SUPPORT_RETEST` and
+  `POSSIBLE_FALSE_BREAKDOWN` to the existing classification set.
+- A breakdown requires two consecutive completed valid closes below applicable
+  support minus a 0.05% buffer. The previous completed-session low is the primary
+  support; a recent completed swing low is the fallback.
+- Retest requires an active breakdown and a completed bar trading back to support
+  while closing below it.
+- A completed close above support clears the active breakdown and reports a
+  possible false breakdown with recovery timestamp and price.
+- Incomplete, stale, missing and insufficient bars cannot confirm a breakdown.
+- Volume confirmation compares move volume with the prior 20-bar baseline
+  (>= 1.20× = confirmed; otherwise insufficient).
+- Added a main-screen alert banner and the same banner at the top of the detail
+  screen. The banner states that the daily signal is unchanged.
 
-### Credentials and settings
+### Restored detail information
 
-- Added a settings screen with masked fields and `FLAG_SECURE`.
-- Added tapjacking protection (`filterTouchesWhenObscured`).
-- Session-only credentials are the default.
-- Optional persistence uses an Android Keystore AES-256-GCM key.
-- Persistent credential storage is excluded from backup and device transfer.
-- Added a settings status card and explicit “live features awaiting
-  configuration” states.
+- Daily open, day high, day low and previous close.
+- Daily signal confidence, distance, provider, quality and timestamp.
+- Dedicated valid/timestamped extended-hours section.
+- Historical reference levels with method, period, source, timestamp and
+  current/broken/retested/stale status.
+- Full intraday metrics, direction map, high/low, support/resistance references,
+  breakout/failed-breakout/reversal state, completed-bar confirmation, provider,
+  retrieval time and freshness.
+- Research sample size, actual dates, maximum-move timestamps, reasons and
+  insufficient-sample warning.
 
-### Historical research
+### Name and compatibility
 
-- Added 14D and 30D tabs only.
-- Uses completed SIP 5m/15m regular-session bars, excludes pre/post-market bars,
-  respects weekends, holidays and early closes, and never fills missing sessions.
-- Reports actual session counts and `INSUFFICIENT SAMPLE` when appropriate.
-- Reports realized volatility, average daily range, 30-minute moves, average
-  absolute moves and 15-minute EMA9/EMA20 reversal frequency.
-- Research source is labelled SIP and is never mixed with IEX.
-
-### Updates and notifications
-
-- Foreground 30-second refresh now starts in `onStart` and stops in `onStop`.
-- WorkManager remains a 15-minute periodic safety net. Android does not
-  guarantee exact intervals and WorkManager is not a 30-second background feed.
-- Alpaca background work runs only when credentials were explicitly remembered.
-- Added intraday notification deduplication and kept daily signal deduplication.
-- Notification permission is declared and requested on Android 13+.
-
-### Labels and data honesty
-
-- `DataQuality.REALTIME` now displays `LIVE`.
-- `DELAYED`, `PARTIAL`, `STALE`, `UNAVAILABLE`, `CLOSED` and `MOCK DATA` labels
-  remain distinct.
-- No production code assigns `MOCK`; there is no mock or estimated price path.
-  Missing data is unavailable and cannot produce a live intraday classification.
-
-## Published prerelease
-
-- Release page: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.4-debug
-- APK asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/app-debug.apk
-- Project ZIP asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/Mag7Pulse-Android-v1.4-Project.zip
-- APK SHA-256: `34d8518c98e2bd487d05b8fc0d5e0a18d80caa72cf78819e769ba5093709fc88`
-
-Both assets were downloaded back from the release. The APK SHA-256 matched the local file.
+- Manifest label now uses `@string/app_name` = **Mag Pulse**.
+- Header, settings, diagnostics, notifications and documentation use **Mag Pulse**.
+- Package remains `com.mag7pulse.tracker`.
+- Repository remains `ramachandra1214-cloud/Mag7`.
+- v1.3/v1.4 tags and releases were not moved or overwritten.
 
 ## Evidence boundaries
 
 - No physical Android device or emulator was attached. `adb devices` returned an
-  empty list, so hardware installation, runtime UI rendering, notification
-  delivery and WorkManager execution on a phone were **not** tested.
-- No Alpaca credentials were supplied, so no live Alpaca request was made.
-  Alpaca behavior is verified with deterministic tests of the real request and
-  parsing code using a fake transport.
-- Yahoo was tested live with `MAG7_LIVE_TEST=1`; all eleven symbols returned
-  real Yahoo provider data or an explicit no-data result.
-- Stooq's keyless CSV endpoint returned HTTP 404 and its historical endpoint
-  returned a JavaScript browser-verification page on 2026-12-10. The live test
-  reported `[Stooq unavailable]`. Stooq parser and fallback logic are covered by
-  unit tests, but live Stooq fallback is an external blocker without an API key.
-  No mock price is substituted.
-- The APK is debug-signed. It is not a Play Store production build.
+  empty list. Hardware installation, runtime UI rendering, drag gestures,
+  notification delivery and WorkManager execution were **not** tested.
+- No Alpaca credentials were supplied, so no live authenticated Alpaca request
+  was made. Alpaca behavior is covered by deterministic request/parsing tests
+  with a fake transport.
+- Yahoo was tested live with `MAG7_LIVE_TEST=1`; all eleven symbols returned real
+  Yahoo data or an explicit no-data result.
+- Stooq remains an external blocker: keyless CSV access returned HTTP 404 and
+  the historical endpoint returned a JavaScript browser-verification page.
+- The APK is debug-signed, not a Play Store production build.
 - This is informational software, not financial advice.
+
+## Release assets
+
+- Release tag: `mag7-pulse-v1.5-debug`
+- APK asset: `app-debug.apk`
+- Project ZIP: `MagPulse-Android-v1.5-Project.zip`
+
+See the published release for final asset hashes and direct links.

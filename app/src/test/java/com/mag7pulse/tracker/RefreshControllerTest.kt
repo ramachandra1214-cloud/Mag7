@@ -117,6 +117,35 @@ class RefreshControllerTest {
         assertFalse(diagnostics.state.value.autoRefreshActive)
     }
 
+
+    @Test
+    fun manualRefreshRunsWhileAutoRefreshRemainsActive() = runTest {
+        var calls = 0
+        val diagnostics = DiagnosticsTracker(clock = { 0L })
+        val controller = RefreshController(
+            scope = this,
+            fetch = { calls++; FetchResult(emptyList()) },
+            onSuccess = { _, _ -> },
+            intervalMs = 30_000L,
+            diagnostics = diagnostics,
+        )
+        controller.startAutoRefresh()
+        runCurrent()
+        assertEquals(1, calls)
+        assertTrue(diagnostics.state.value.autoRefreshActive)
+
+        controller.refreshNow()
+        runCurrent()
+        assertEquals(2, calls)
+        assertTrue(diagnostics.state.value.autoRefreshActive)
+
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertEquals(3, calls)
+        controller.stop()
+        assertFalse(diagnostics.state.value.autoRefreshActive)
+    }
+
     @Test
     fun diagnosticsTracksPerTickerSuccessAndFailure() = runTest {
         val diagnostics = DiagnosticsTracker(clock = { 100L })
