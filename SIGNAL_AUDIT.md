@@ -223,3 +223,92 @@ lookback bug was corrected.
 - No paid intraday history was purchased.
 - No physical Android device was available for installation testing.
 - A small sample cannot establish accuracy, profitability or superiority.
+
+---
+
+# v1.6 audit addendum — 2026-12-10
+
+This addendum records the v1.6 engine audit. It does **not** replace the v1.3
+analysis above and does **not** claim the engine is profitable or reliable.
+
+## Scope
+
+- 11 symbols: AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY, VEEV, GLD, SLV.
+- Yahoo live history only; Stooq was not called.
+- Two audit modes:
+  - daily + H1 + 15m + 5m;
+  - daily only.
+- The v1.6 changes add Yahoo intraday, freshness, session bounds, wait
+  explanations and signal-change history. They do not change the daily signal
+  thresholds or scoring weights.
+
+## Command and result
+
+```bash
+MAG7_AUDIT=1 ./gradlew :app:testDebugUnitTest --tests '*EngineAuditIntegrationTest' --no-daemon --console=plain
+```
+
+Result: **2 tests passed, 0 failures**.
+
+## Aggregate output
+
+| Audit | Bars | Candidates | Signals | Coverage |
+| --- | ---: | ---: | ---: | --- |
+| Multi-timeframe | 649 | 378 | 34 | daily + H1 + 15m + 5m |
+| Daily only | 2,750 | 1,585 | 54 | daily only |
+
+## Rejection reasons
+
+Multi-timeframe rejection counts:
+
+| Reason | Count |
+| --- | ---: |
+| confidence | 187 |
+| distance | 313 |
+| daily trend | 127 |
+| bullish score | 85 |
+| bearish score | 78 |
+| regime | 65 |
+| score difference | 52 |
+| volume | 36 |
+| momentum | 31 |
+| hourly trend | 28 |
+| opposing score | 10 |
+
+Daily-only rejection counts:
+
+| Reason | Count |
+| --- | ---: |
+| volume | 1,275 |
+| distance | 1,192 |
+| confidence | 1,189 |
+| momentum | 595 |
+| bullish score | 531 |
+| daily trend | 523 |
+| bearish score | 501 |
+| regime | 284 |
+| opposing score | 235 |
+| score difference | 231 |
+
+A check can fail for more than one reason, so counts are not mutually exclusive.
+
+## Interpretation
+
+- The engine remains highly selective. Most candidates are rejected by
+  confidence and distance.
+- The multi-timeframe mode produced 34 signals from 378 candidates; daily-only
+  produced 54 from 1,585.
+- The audit is a diagnostic, not evidence of edge. It does not include
+  transaction costs, slippage, survivorship handling or a full backtest.
+- No threshold was changed to make the output look better. The observed WAIT
+  results during the live v1.6 run are reported honestly.
+
+## Data-quality observations from the same v1.6 validation
+
+- Yahoo returned 1m, 5m and 15m candles for all 11 symbols.
+- Live provider ages were mostly 0.1–7.1 seconds; VEEV reached 65.7 seconds.
+- The original 60-second regular stale threshold incorrectly marked that VEEV
+  quote as stale. The regular threshold is now 120 seconds.
+- The app never labels Yahoo or SIP as `LIVE`.
+- Alpaca IEX is optional; if it is absent, Yahoo is used per ticker.
+- SIP history remains research-only and is labelled delayed at least 15 minutes.

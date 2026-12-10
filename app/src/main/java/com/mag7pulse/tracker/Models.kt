@@ -13,6 +13,8 @@ enum class DataQuality { REALTIME, DELAYED, INDICATIVE, PARTIAL, STALE, UNAVAILA
 
 enum class AssetCategory { EQUITY, BROAD_MARKET_ETF, COMMODITY_TRUST }
 
+enum class IntradayProvider { NONE, YAHOO, ALPACA_IEX }
+
 data class Ticker(
     val symbol: String,
     val name: String,
@@ -60,6 +62,7 @@ data class PriceSnapshot(
     val source: String,
     val quality: DataQuality,
     val note: String? = null,
+    val freshness: FreshnessState? = null,
 ) {
     val available: Boolean
         get() = price != null && price.isFinite() && price > 0.0 &&
@@ -130,6 +133,13 @@ data class Quote(
     val intraday: com.mag7pulse.tracker.analysis.IntradayAnalysis? = null,
     /** Calculated historical reference levels, with method and status. */
     val referenceLevels: List<ReferenceLevel> = emptyList(),
+    /** Provider-timestamp freshness for the regular quote. */
+    val freshness: QuoteFreshness? = null,
+    /** Actual intraday source; never inferred from the daily signal. */
+    val intradayProvider: IntradayProvider = IntradayProvider.NONE,
+    val intradayQuality: DataQuality? = null,
+    val intradayReason: String? = null,
+    val intradayFallbackFrom: String? = null,
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean
@@ -138,11 +148,16 @@ data class Quote(
             resistance > 0.0 && support < resistance && prevClose > 0.0
 
     val signalAvailable: Boolean
-        get() = analysis?.let { it.signal != Signal.WAIT || it.dataQualityScore > 0.0 }
-            ?: (isValid && signalQuality != DataQuality.STALE &&
-                signalQuality != DataQuality.UNAVAILABLE &&
-                signalQuality != DataQuality.MOCK &&
-                signalQuality != DataQuality.INDICATIVE)
+        get() {
+            if (freshness?.state == FreshnessState.STALE ||
+                freshness?.state == FreshnessState.UNAVAILABLE
+            ) return false
+            return analysis?.let { it.signal != Signal.WAIT || it.dataQualityScore > 0.0 }
+                ?: (isValid && signalQuality != DataQuality.STALE &&
+                    signalQuality != DataQuality.UNAVAILABLE &&
+                    signalQuality != DataQuality.MOCK &&
+                    signalQuality != DataQuality.INDICATIVE)
+        }
 
     /** Fallback simple rule used only when no analysis was attached. */
     val simpleSignal: Signal

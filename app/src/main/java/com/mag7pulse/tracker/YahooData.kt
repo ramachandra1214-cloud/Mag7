@@ -3,6 +3,7 @@ package com.mag7pulse.tracker
 import com.mag7pulse.tracker.analysis.Candle
 import com.mag7pulse.tracker.analysis.CandleSeries
 import com.mag7pulse.tracker.analysis.Timeframe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -18,7 +19,7 @@ internal fun httpText(url: String, timeoutMs: Int = 8_000): String {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = timeoutMs
     c.readTimeout = timeoutMs
-    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.5")
+    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.6")
     try {
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
         return c.inputStream.bufferedReader().use { it.readText() }
@@ -35,6 +36,7 @@ data class YahooChart(
     val preMarket: PriceSnapshot? = null,
     val afterHours: PriceSnapshot? = null,
     val overnight: PriceSnapshot? = null,
+    val oneMinute: CandleSeries? = null,
 )
 
 object YahooChartParser {
@@ -54,21 +56,21 @@ object YahooChartParser {
         val q = r.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
         val ts = r.optJSONArray("timestamp")
         val opens = q?.optJSONArray("open")
+        val highs = q?.optJSONArray("high")
+        val lows = q?.optJSONArray("low")
         val closes = q?.optJSONArray("close")
+        val volumes = q?.optJSONArray("volume")
 
         var open = meta.optDouble("regularMarketOpen", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
-        var regularBarTs = 0L
+        var lastRegularBarTs = 0L
         if (ts != null && opens != null && closes != null) {
             for (i in 0 until ts.length()) {
                 if (opens.isNull(i) || closes.isNull(i)) continue
                 val t = ts.optLong(i, 0L) * 1000L
                 if (!isRegularTime(t)) continue
+                lastRegularBarTs = t
                 val o = opens.optDouble(i, Double.NaN)
-                if (o.isFinite() && o > 0.0) {
-                    open = o
-                    regularBarTs = t
-                    break
-                }
+                if (open == null && o.isFinite() && o > 0.0) open = o
             }
         }
         val live = if (price.isFinite() && price > 0.0) {
@@ -82,7 +84,7 @@ object YahooChartParser {
         val prevClose = meta.optDouble("chartPreviousClose", Double.NaN)
             .takeIf { it.isFinite() && it > 0.0 }
         val regularTime = meta.optLong("regularMarketTime", 0L) * 1000L
-        val marketTime = regularTime.takeIf { it > 0L } ?: regularBarTs
+        val marketTime = regularTime.takeIf { it > 0L } ?: lastRegularBarTs
 
         var pre: Pair<Long, Double>? = null
         var after: Pair<Long, Double>? = null
@@ -135,7 +137,23 @@ object YahooChartParser {
                 }
             }
         }
-        return YahooChart(live, prevClose, change1h, marketTime, preSnap, afterSnap, overnightSnap)
+        val oneMinute = if (ts != null && opens != null && highs != null && lows != null && closes != null) {
+            val candles = buildList {
+                for (i in 0 until ts.length()) {
+                    if (opens.isNull(i) || highs.isNull(i) || lows.isNull(i) || closes.isNull(i)) continue
+                    val t = ts.optLong(i, 0L) * 1000L
+                    val o = opens.optDouble(i, Double.NaN)
+                    val h = highs.optDouble(i, Double.NaN)
+                    val l = lows.optDouble(i, Double.NaN)
+                    val c = closes.optDouble(i, Double.NaN)
+                    val v = volumes?.takeIf { !it.isNull(i) }?.optDouble(i, 0.0) ?: 0.0
+                    val candle = Candle(t, o, h, l, c, if (v.isFinite() && v >= 0.0) v else 0.0)
+                    if (t > 0L && candle.validOhlc) add(candle)
+                }
+            }
+            if (candles.isEmpty()) null else CandleSeries(Timeframe.M1, candles)
+        } else null
+        return YahooChart(live, prevClose, change1h, marketTime, preSnap, afterSnap, overnightSnap, oneMinute)
     }
 
     fun parseCandles(json: String, timeframe: Timeframe): CandleSeries? {
@@ -202,8 +220,12 @@ object YahooHistoryClient {
             permits.withPermit {
                 val url = "https://query1.finance.yahoo.com/v8/finance/chart/$symbol" +
                     "?interval=${timeframe.yahooInterval}&range=${timeframe.yahooRange}&includePrePost=false"
-                val json = runCatching { httpText(url) }.getOrElse {
-                    ProcessLogger.log(LogCategory.PROVIDER, "Yahoo ${timeframe.label} request failed: ${it.message}", symbol)
+                val json = try {
+                    httpText(url)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    ProcessLogger.log(LogCategory.PROVIDER, "Yahoo ${timeframe.label} request failed: ${e.message}", symbol)
                     return@withPermit null
                 }
                 val series = YahooChartParser.parseCandles(json, timeframe)

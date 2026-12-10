@@ -121,7 +121,7 @@ fun DiagnosticsScreen(
     ) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(vertical = 4.dp))
         Text("Mag Pulse · Diagnostics", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Actual refresh process state · v1.5", color = TextSecondary, fontSize = 11.sp)
+        Text("Actual refresh process state · v1.6", color = TextSecondary, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(14.dp)) {
             Text(
@@ -151,6 +151,19 @@ fun DiagnosticsScreen(
                 }
                 Text("Duration: ${d.durationMs?.let { "$it ms" } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
                 Text("Regular: ${d.providerRegular ?: "—"} • provider ts ${d.regularProviderTimestampMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
+                val q = quotes.firstOrNull { it.symbol == t.symbol }
+                q?.let {
+                    Text(
+                        "Freshness: ${it.freshness?.state ?: "—"} • ${WaitExplanation.ageLabel(it.freshness?.ageMillis)}",
+                        color = if (it.freshness?.isUsable == true) TextSecondary else Yellow,
+                        fontSize = 10.sp,
+                    )
+                    Text(
+                        "Intraday: ${WaitExplanation.providerLabel(it)} • ${it.intradayQuality?.name ?: "—"}",
+                        color = if (it.intradayProvider == IntradayProvider.NONE) Yellow else TextSecondary,
+                        fontSize = 10.sp,
+                    )
+                }
                 Text("Extended: ${d.providerExtended ?: "—"} • provider ts ${d.extendedProviderTimestampMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
                 Text("Last regular success: ${d.lastRegularSuccessMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
                 Text("Last extended success: ${d.lastExtendedSuccessMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)

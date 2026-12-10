@@ -1,4 +1,4 @@
-# Mag Pulse 1.5 — Consolidated Market Intelligence
+# Mag Pulse 1.6 — Yahoo intraday, honest freshness, signal-change history
 
 Mag Pulse is an informational Android market monitor for the Magnificent 7 plus
 four liquid instruments. **It is not financial advice. It does not place trades,
@@ -7,74 +7,91 @@ price level will hold.**
 
 - Official display name: **Mag Pulse**
 - Package name: `com.mag7pulse.tracker` (unchanged for in-place upgrade)
-- Version: **1.5** (versionCode **6**)
+- Version: **1.6** (versionCode **7**)
 - Repository: `ramachandra1214-cloud/Mag7`
 - Kotlin, Jetpack Compose + Material 3, MVVM, StateFlow, Coroutines, WorkManager
 - minSdk 26, targetSdk 34, compileSdk 34
 - Watchlist (11): AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY, VEEV, GLD, SLV
 
-The GitHub repository is still named `Mag7` for compatibility. Historical
-documents may use “Mag 7 Pulse”; the v1.5 user-facing name is **Mag Pulse**.
+The repository is still named `Mag7` for compatibility. Historical documents may
+use “Mag 7 Pulse”; the current user-facing name is **Mag Pulse**.
 
-## What v1.5 consolidates
+## v1.6 scope
 
-v1.5 keeps the v1.3 daily signal engine and the v1.4 Alpaca/intraday/research
-architecture, then restores the older detail-screen information and fixes the
-reduced v1.4 watchlist experience.
+v1.6 is a quality and truthfulness release built on the v1.5 daily engine.
 
-### Restored from v1.3
+- **Yahoo is the only production daily and intraday source.** The Yahoo chart
+  request is `interval=1m&range=1d&includePrePost=true`. The app reads the same
+  response's 1m candles, and separately fetches 5m and 15m Yahoo candles. Yahoo
+  intraday is a fallback when Alpaca IEX is not configured, not the other way
+  around.
+- **Alpaca IEX remains optional.** If credentials are stored and all requested
+  IEX bars validate, IEX is used for that ticker. A missing or failed IEX ticker
+  falls back to Yahoo only for that ticker. IEX and SIP are never merged.
+- **Stooq is not called.** CSV parsers and parser tests remain for
+  compatibility, but the keyless endpoint is blocked by browser verification.
+  The production path does not claim Stooq data.
+- **No mock or estimated price is used in production.** The mock path exists only
+  in test fixtures. A quote with no real provider timestamp is `UNAVAILABLE`,
+  not a made-up price.
+- **Freshness, session bounds and staleness are visible.** A quote carries the
+  provider timestamp, age, threshold, session and a human-readable reason. A
+  stale or unavailable quote cannot produce a fresh CALL/PUT; the app shows
+  WAIT and explains why.
+- **Signal-change notifications and local history.** CALL/PUT/WAIT transitions
+  from fresh, valid data are recorded locally (newest first, capped at 200) and
+  can notify once. Duplicate transitions are suppressed. Failed or partial
+  refreshes do not create events.
+- **Wait explanations.** A WAIT displays the actual failed check values and
+  thresholds when available, not a generic “conditions not met”.
+- **Branding.** New Pulse-M adaptive launcher icon, monochrome icon, splash
+  background, brand colors and full MAG PULSE wordmark asset. The launcher name
+  is **Mag Pulse**.
 
-- Daily signal explanation and contributing factors, including the decision
-  diagnostics and factor scores.
-- Daily price chart and previous completed-session high/low.
-- Explicit last-update, provider and data-quality information.
-- Extended-hours values only when a real timestamped price exists.
-- Readable supporting evidence and reasons for caution.
+## Data sources and labels
 
-### Retained and expanded from v1.4
+| Source | Used for | Label / quality |
+| --- | --- | --- |
+| Yahoo Finance chart | Daily candles, regular quote, pre/post/overnight, 1m candles | `Yahoo — delayed`, `DELAYED` |
+| Yahoo Finance history | 5m and 15m candles, previous completed session levels | `Yahoo 5m — delayed`, `Yahoo 15m — delayed` |
+| Alpaca IEX | Optional per-ticker intraday analysis | `Alpaca IEX — partial-market real-time`, `REALTIME` only when validated |
+| Alpaca SIP | 14D/30D historical research only | `SIP consolidated — delayed at least 15 minutes`; never called “real-time” |
+| Stooq | Parser compatibility and tests only | Not requested in production |
+| No data | Placeholder | `UNAVAILABLE` with a reason; never called fresh |
 
-- Alpaca IEX intraday analysis, with strict IEX/SIP separation.
-- 14D/30D SIP historical research.
-- Completed-candle confirmation, timeframe conflict reporting, freshness and
-  per-symbol provider status.
-- WorkManager background checks and notification deduplication.
+The app deliberately does not label Yahoo or SIP as `LIVE`. Only validated IEX
+data can be labelled `REALTIME`, and the label always says “partial-market”.
 
-### New in v1.5
+## Freshness policy
 
-- All **11** symbols are always represented, including unavailable placeholders.
-- User-controlled ticker order with long-press drag and drop, persistent storage
-  and **Reset to Default Order**.
-- Visible manual refresh icon in the header, plus the existing footer refresh
-  action. Manual and automatic refresh share one request gate.
-- Prominent intraday alert banner on the main screen and ticker detail screen.
-- Explicit `SUPPORT_APPROACHING`, `SUPPORT_BREAKDOWN`, `SUPPORT_RETEST` and
-  `POSSIBLE_FALSE_BREAKDOWN` classifications.
-- Calculated historical reference levels with method, period, source, timestamp
-  and current/broken/retested/stale status.
-- Official application name **Mag Pulse** in the launcher, manifest, header,
-  settings, diagnostics and notifications.
+The policy is intentionally conservative and visible. It is not a claim that
+Yahoo is always right.
 
-## Watchlist and custom order
+- Regular session: `DELAYED` at 0–120 seconds, `STALE` after 120 seconds.
+- Pre-market, after-hours and overnight: `DELAYED` at 0–300 seconds, `STALE`
+  after 300 seconds.
+- Missing provider timestamp: `UNAVAILABLE`.
+- `STALE` and `UNAVAILABLE` cannot generate CALL/PUT or a signal-change event.
+- The threshold was chosen after measuring live Yahoo timestamps. In the v1.6
+  live run, most provider ages were 0.1–7.1 seconds, but VEEV reached 65.7
+  seconds. The original 60-second proposal would have incorrectly marked that
+  healthy quote as stale, so the regular threshold is 120 seconds. The policy
+  is conservative, not statistically validated.
 
-The default order is:
+## Sessions and intraday
 
-```text
-AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY, VEEV, GLD, SLV
-```
+US equity session windows are evaluated in `America/New_York`:
 
-To reorder:
+- Pre-market 04:00–09:30
+- Regular 09:30–16:00
+- After-hours 16:00–20:00
+- Overnight 20:00–04:00 (weeknight handling in `SessionClock`)
 
-1. Touch and hold a ticker row.
-2. Drag upward or downward.
-3. Drop it at the desired position.
-4. The new order is saved immediately and survives app restarts, refreshes and
-   provider response ordering.
-
-Use **RESET ORDER** below the column header to return to the default order.
-The order is stored as a stable symbol list in `SharedPreferences`; unknown or
-duplicate symbols are removed and newly added default symbols are appended.
-Ticker rows use stable symbol keys, and a completed drag does not open the
-detail screen.
+Intraday analysis excludes incomplete candles. It reports the completed bar
+count, last completed bar time, used timeframe, provider timestamp, retrieval
+time and freshness. 1m is preferred; 5m and 15m are used only when the shorter
+series is insufficient. Session bounds prevent pre/post bars from leaking into
+the regular-session calculation.
 
 ## Main screen
 
@@ -82,234 +99,102 @@ detail screen.
 - Regular-session price and provider/quality/timestamp status.
 - Daily CALL/PUT/WAIT signal.
 - Independent intraday status and compact event label.
+- Explicit WAIT explanation from actual decision diagnostics.
 - Previous-day support and resistance.
-- Visible manual refresh icon with spinner and last-successful-update footer.
+- Visible manual refresh icon and last-successful-update footer.
 - Intraday alert banner when a significant condition is present.
-- Hold-and-drag reordering and reset control.
+- Hold-and-drag reordering and **RESET ORDER**.
 
 ## Ticker detail screen
 
-### Daily market information
-
-- Current regular-session price.
-- Daily CALL/PUT/WAIT badge, confidence, distance from support/resistance and
-  data-quality/provider timestamp.
-- Full daily analysis: regime, trend, momentum, volume, data quality, unavailable
-  factors, supporting evidence, caution reasons, decision diagnostics, applied
-  thresholds and factor scores.
-- Open, day high, day low and previous close.
-- Previous completed-session support/resistance.
-- Daily chart of the last completed daily closes.
-- Last successful update and provider.
+- Daily CALL/PUT/WAIT badge, confidence, distance and data quality.
+- Full daily analysis, decision diagnostics, applied thresholds and factor
+  scores.
+- Previous completed-session support/resistance and daily chart.
+- Freshness line with provider timestamp and age.
+- WAIT explanation using actual failed checks.
+- Intraday intelligence: 1m/5m/15m, EMA9/EMA20, RSI14, MACD histogram, VWAP,
+  relative volume, ATR, breakout/rejection states, timeframe conflict,
+  completed-candle status and support monitor.
+- Yahoo intraday provider/quality label or explicit fallback reason.
 - Valid, timestamped pre-market, after-hours and overnight prices only.
+- 14D/30D Alpaca SIP research when credentials are configured.
 
-### Intraday Intelligence
+## Signal changes and notifications
 
-- 1m, 5m and 15m analysis; primary completed timeframe is named.
-- 5m, 10m, 15m and 30m price changes.
-- EMA9/EMA20, RSI14, MACD histogram.
-- Session VWAP, relative volume and ATR.
-- Intraday high/low and intraday support/resistance references.
-- Breakout, failed breakout, rejection and reversal state.
-- Timeframe agreement or `TIMEFRAME CONFLICT`.
-- Completed-candle confirmation and exclusion of incomplete candles.
-- Provider, feed, bar timestamp, retrieval timestamp and freshness.
-- Support monitor: level, source, actual price, percentage distance, first break,
-  confirmation, retest, recovery and volume confirmation/insufficiency.
+`SignalChangeMonitor` records a change only when:
 
-### Historical research
+1. the refresh is complete (no ticker failure), and
+2. the quote has a usable provider timestamp, and
+3. the new signal differs from the previous persisted signal.
 
-- Only the **14D** and **30D** tabs.
-- Actual session count, bar count, first and last session dates.
-- `INSUFFICIENT SAMPLE` warning when the requested window is incomplete.
-- Realized volatility, average daily range, average/maximum 30-minute moves,
-  average absolute moves and reversal frequency.
-- Historical support/resistance references.
-- Source and retrieval timestamp.
-- No missing sessions or bars are filled or extrapolated.
+The first observation establishes the baseline and does not notify. A duplicate
+signal does not notify. History is local only, newest first, capped at 200
+events. The settings screen exposes the notification toggle, history count and
+history viewer. On Android 13+ the app requests `POST_NOTIFICATIONS`; if the
+permission is denied, the event is still recorded locally but no notification
+is posted.
 
-## Intraday classifications and confirmation rules
-
-The intraday engine is independent of the daily engine. The daily signal remains
-CALL, PUT or WAIT and is never overwritten by an intraday classification.
-
-| Classification | Rule |
-|---|---|
-| `SUPPORT_APPROACHING` | Price is above the applicable support, within 0.50%, and 5m or 15m movement is negative (or downward momentum is present). Not a breakdown. |
-| `SUPPORT_BREAKDOWN` | At least **two consecutive completed** valid closes are below support minus the 0.05% breach buffer. The applicable support is the previous completed-session low, or a recent completed swing low when that is unavailable. |
-| `SUPPORT_RETEST` | A confirmed breakdown is active and the latest completed bar trades back to the support level (high >= support) but closes below it. The breakdown remains active. |
-| `POSSIBLE_FALSE_BREAKDOWN` | After a confirmed breakdown, a completed close recovers above support. The active breakdown is cleared and the recovery timestamp/price is shown. |
-| `DOWNWARD_MOMENTUM` | 15m change <= -0.35%, EMA9 < EMA20, and at least two of: RSI <= 45, MACD histogram < 0, close < VWAP. |
-| `UPWARD_MOMENTUM` | The mirror condition with 15m change >= +0.35%, EMA9 > EMA20 and at least two bullish confirmations. |
-| `REVERSAL_DEVELOPING` | Short-term direction changes against the prior 30m move. |
-| `MOMENTUM_WEAKENING` | Recent move and RSI/MACD momentum weaken versus the prior 30m move. |
-| `VOLATILITY_EXPANSION` | ATR or current range is at least 1.5× its recent baseline. |
-| `UNUSUAL_VOLUME` | Relative volume >= 2.0× with at least a 0.20% move. |
-| `NO_CLEAR_INTRADAY_DIRECTION` | No rule is confirmed. |
-| `INSUFFICIENT_DATA` | Missing, stale, non-fresh or insufficient completed bars. No condition is claimed. |
-
-Volume confirmation compares the average volume of the move with the prior
-20 completed bars. It is `CONFIRMED` at >= 1.20× baseline; otherwise it is
-`INSUFFICIENT`. Volume confirmation never changes the price confirmation rule.
-
-The incomplete current candle is always excluded. Stale or missing bars cannot
-produce a confirmed breakdown. Timeframe disagreement is labelled, not silently
-resolved.
-
-### Deterministic SPY regression fixture
-
-`IntradaySupportBreakdownTest` uses a synthetic SPY scenario starting near $724
-with support near $713 and completed candles moving below $713 over 30 minutes.
-It asserts that:
-
-- the intraday engine reports the appropriate confirmed condition;
-- the daily WAIT signal remains WAIT;
-- the main-screen model keeps both the WAIT signal and the intraday alert;
-- an incomplete candle below support is rejected;
-- a recovery clears the active breakdown;
-- normal volume is reported as insufficient and elevated volume as confirmed.
-
-This is a deterministic test fixture, not a claim about a current market price.
-
-## Historical reference levels
-
-The detail screen shows calculated reference levels, not trading instructions:
-
-- previous completed-session low and high;
-- recent confirmed 2-bar daily swing lows and highs;
-- session VWAP when completed 5-minute bars are available.
-
-Each level shows the price, calculation method, historical period, source,
-timestamp and a status: `CURRENT`, `BROKEN`, `RETESTED` or `STALE`. The wording
-explicitly says these are possible reaction areas, not guaranteed bounce prices
-or forecasts.
-
-## Data sources and honesty labels
-
-### Daily path
-
-- **Yahoo Finance** consolidated regular-session data is the primary daily
-  signal source.
-- **Stooq** is the regular-session and daily-level fallback. The keyless Stooq
-  CSV endpoint returned HTTP 404 during v1.4 validation, and its historical
-  endpoint returned a JavaScript browser-verification page. Stooq now requires
-  an API key for scripted access. Parser and fallback logic remain tested; live
-  Stooq fallback is currently an external blocker.
-- Extended-hours prices never change the daily signal.
-- No mock, estimated or invented price is used in the production path.
-
-### Alpaca optional path
-
-- Endpoint: `GET https://data.alpaca.markets/v2/stocks/bars`.
-- No trading, order, position or account endpoint is present.
-- Credentials are sent only as headers, never in URLs, source, APK assets, logs
-  or diagnostics.
-- IEX requests use `feed=iex`; SIP requests use `feed=sip`.
-- IEX is labelled `IEX — partial-market real-time`.
-- SIP is labelled `SIP — consolidated, 15-minute delayed`; request end times are
-  clamped to `now - 15 minutes`.
-- Each symbol is verified independently. One successful symbol is not proof for
-  the other ten.
-- IEX and SIP are never silently substituted for one another.
-
-The app builds and runs without Alpaca credentials. Without credentials, the
-intraday and research sections show explicit unavailable/awaiting states; the
-daily path still works.
-
-## Refresh, WorkManager and notifications
-
-- Foreground automatic refresh every 30 seconds between `onStart` and `onStop`.
-- Manual refresh icon in the main header and a second refresh control in the
-  footer.
-- Manual and automatic refreshes share one mutex; overlapping requests are
-  ignored and a spinner is shown while refreshing.
-- The last successful update time is displayed in the footer.
-- Manual refresh does not disable automatic refresh.
-- WorkManager provides a 15-minute periodic background safety net. Android does
-  not guarantee exact intervals, and WorkManager cannot provide 30-second
-  background streaming.
-- Alpaca background work runs only when credentials were explicitly remembered.
-- Notification permission is requested on Android 13+. If denied, the app still
-  works without notifications.
-- Daily alerts fire only on a new CALL/PUT transition. Intraday alerts fire only
-  on a new significant classification; repeated identical states are suppressed.
+The future options-position architecture is deliberately separate:
+`OptionsContractReference` and `OptionsPositionMonitor` contain no brokerage,
+account or order path. A daily signal change is never treated as a sell or
+execution instruction.
 
 ## Build and test
 
+The VM toolchain is JDK 21, Android SDK platform 37.0, build-tools 37.0.0,
+NDK 27.2.12479018 and CMake 3.22.1.
+
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-export ANDROID_HOME=/opt/android-sdk
-export ANDROID_SDK_ROOT=/opt/android-sdk
-export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+export ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk
+export PATH=$JAVA_HOME/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/cmake/3.22.1/bin:$PATH
 
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
 ./gradlew :app:assembleDebug --no-daemon --console=plain
 ```
 
-`local.properties` is machine-specific and excluded from the project ZIP.
-Create it for a command-line build:
-
-```properties
-sdk.dir=/opt/android-sdk
-```
-
-The v1.5 local test result is **161 tests, 0 failures, 0 errors, 5 opt-in
-integration tests skipped**. See `TEST_RESULTS.md` and `BUILD_REPORT.md`.
-
-## APK and installation
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-- Package: `com.mag7pulse.tracker`
-- Version: 1.5 (versionCode 6)
-- Launcher label: **Mag Pulse**
-- Debug-signed with the standard Android debug key
-- APK Signature Scheme v2 verified
-- Same signing certificate as the v1.4 debug APK, so an in-place upgrade is
-  compatible (same package, same certificate, higher versionCode)
-- No API keys, tokens or credentials embedded
-
-Install on a connected Android device:
+Opt-in live checks (real network; not part of the offline suite):
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
+MAG7_AUDIT=1 ./gradlew :app:testDebugUnitTest --tests '*EngineAuditIntegrationTest' --no-daemon --console=plain
 ```
 
-The `-r` flag keeps existing app data. Do not uninstall first. The v1.5 build
-uses the same package and certificate as v1.4, with versionCode 6 > 5.
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
-No physical Android device or emulator was attached to this environment.
-Hardware installation, runtime rendering, notification delivery and WorkManager
-execution on a phone were **not** tested. The APK was inspected with `aapt` and
-`apksigner`.
+## Install
 
-## Release
+1. Copy `app-debug.apk` to the phone (or use `adb install -r app-debug.apk`).
+2. Allow installation from the file manager or USB installer if prompted.
+3. Open **Mag Pulse** and allow notifications on Android 13+.
+4. No brokerage account, login or API key is required. Alpaca credentials are
+   optional and are stored only in Android Keystore.
 
-- Repository: https://github.com/ramachandra1214-cloud/Mag7
-- Branch: `v1.5-consolidated`
-- Tag: `mag7-pulse-v1.5-debug`
-- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.5-debug/app-debug.apk
-- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.5-debug/MagPulse-Android-v1.5-Project.zip
+The package name is unchanged, so installing over v1.5 keeps app data. Do not
+uninstall first if you want to keep saved order, credentials and signal history.
 
-Earlier tags and releases, including `mag7-pulse`, `mag7-pulse-v1.3-debug` and
-`mag7-pulse-v1.4-debug`, are preserved.
+## Release status
 
-## Security and limitations
+This build is a local debug build. No new v1.6 GitHub release or download link is
+claimed until the APK and project ZIP are actually uploaded. The protected
+`mag7-pulse` branch and the v1.3/v1.5 release tags are not modified.
 
-- Session-only credentials disappear when the app process ends.
-- Persistent credentials use Android Keystore AES-256-GCM and are excluded from
-  backup/device transfer.
-- Any mobile app must hold the secret in memory while running. A rooted or
-  compromised device, debugger, malicious keyboard or screen-capture tool can
-  still expose it. Use a paper-only, read-only Alpaca key.
-- Yahoo, Stooq and Alpaca are external services without an SLA. They can be
-  delayed, rate-limited, changed or unavailable.
-- IEX is partial-market. SIP free-plan history is delayed at least 15 minutes.
-- Intraday classifications, reference levels and historical statistics are
-  descriptive research outputs, not predictions, recommendations or options
-  instructions.
-- No Alpaca credentials were supplied to the build environment, so live
-  authenticated Alpaca requests were not claimed as tested.
-- No physical-device testing was performed.
+## Limitations and honest status
+
+- **No physical-device installation was performed in this environment.** No
+  Android device was attached. APK structure, signature, package and resources
+  were inspected with Android build tools.
+- **Alpaca was not live-tested** because no Alpaca credentials are available.
+  IEX/SIP parsing and separation are covered by offline tests; the optional
+  network path remains unverified.
+- **Yahoo is an external service without an SLA.** It can rate-limit, change
+  response shape or return delayed/partial data. The app reports those states
+  rather than inventing prices.
+- **Stooq live access remains blocked** by browser verification; it is not part
+  of the production path.
+- **Physical device notifications and WorkManager scheduling were not tested**
+  without a device. The code requests the notification permission, creates the
+  channel, suppresses duplicates and uses WorkManager's 15-minute minimum.
+- The daily signal is a deterministic heuristic, not a prediction. The v1.6
+  audit did not change the engine thresholds.

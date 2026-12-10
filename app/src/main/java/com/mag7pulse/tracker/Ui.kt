@@ -3,6 +3,7 @@ package com.mag7pulse.tracker
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -93,11 +95,15 @@ fun App(vm: MainViewModel) {
     val logs by vm.logs.collectAsStateWithLifecycle()
     val alpaca by vm.alpacaState.collectAsStateWithLifecycle()
     val research by vm.research.collectAsStateWithLifecycle()
+    val signalHistory by vm.signalHistory.collectAsStateWithLifecycle()
+    val signalChangeNotifications by vm.signalChangeNotifications.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    BackHandler(selected != null || showDiagnostics || showSettings) {
+    var showSignalHistory by remember { mutableStateOf(false) }
+    BackHandler(selected != null || showDiagnostics || showSettings || showSignalHistory) {
         when {
+            showSignalHistory -> showSignalHistory = false
             showSettings -> showSettings = false
             showDiagnostics -> showDiagnostics = false
             else -> selected = null
@@ -106,8 +112,17 @@ fun App(vm: MainViewModel) {
     val selectedQuote = quotes.firstOrNull { it.symbol == selected }
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
+            showSignalHistory -> SignalHistoryScreen(
+                events = signalHistory,
+                onClear = vm::clearSignalHistory,
+                onBack = { showSignalHistory = false },
+            )
             showSettings -> AlpacaSettingsScreen(
                 state = alpaca,
+                signalChangeNotifications = signalChangeNotifications,
+                signalHistoryCount = signalHistory.size,
+                onSignalChangeNotificationsChanged = vm::setSignalChangeNotifications,
+                onOpenSignalHistory = { showSignalHistory = true },
                 onSave = vm::saveAlpacaCredentials,
                 onTest = vm::testAlpacaCredentials,
                 onClear = vm::clearAlpacaCredentials,
@@ -249,15 +264,22 @@ fun MainHeader(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Image(
+            painter = painterResource(R.drawable.logo_mag_pulse),
+            contentDescription = "Mag Pulse mark",
+            modifier = Modifier.size(26.dp),
+        )
+        Spacer(Modifier.width(6.dp))
         Text("Mag ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text("11 tickers", color = TextSecondary, fontSize = 11.sp)
         HeaderRefreshIcon(refresh, onRefresh)
         Spacer(Modifier.width(6.dp))
+        val alpacaLabel = alpacaStatusLabel(alpaca.credentialState)
         Text(
-            if (alpaca.credentialState == CredentialState.VALID) "ALPACA" else "ALPACA OFF",
-            color = if (alpaca.credentialState == CredentialState.VALID) Green else Yellow,
+            alpacaLabel.first,
+            color = alpacaLabel.second,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(5.dp),
@@ -267,6 +289,15 @@ fun MainHeader(
             modifier = Modifier.clip(CircleShape).clickable { onDiagnostics() }.padding(5.dp),
         )
     }
+}
+
+fun alpacaStatusLabel(state: CredentialState): Pair<String, Color> = when (state) {
+    CredentialState.VALID -> "ALPACA VALID" to Green
+    CredentialState.VALIDATING -> "ALPACA VALIDATING" to Yellow
+    CredentialState.INVALID -> "ALPACA INVALID" to Red
+    CredentialState.ERROR -> "ALPACA ERROR" to Red
+    CredentialState.CONFIGURED -> "ALPACA CONFIGURED" to Yellow
+    CredentialState.NOT_CONFIGURED -> "ALPACA OFF" to Yellow
 }
 
 @Composable
@@ -296,9 +327,12 @@ fun QuoteRow(q: Quote, modifier: Modifier = Modifier, onClick: () -> Unit) {
                 color = TextSecondary, fontSize = 7.sp, maxLines = 1,
             )
             extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 8.sp, maxLines = 1) }
+            WaitExplanation.short(q)?.let {
+                Text("WAIT: $it", color = Yellow, fontSize = 7.sp, maxLines = 1)
+            }
         }
         Box(Modifier.weight(.12f), contentAlignment = Alignment.Center) { SignalBadge(q.signal) }
-        IntradayCell(q.intraday, Modifier.weight(.28f))
+        IntradayCell(q, Modifier.weight(.28f))
         Column(Modifier.weight(.22f), horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("SUP ", color = TextSecondary, fontSize = 8.sp)
@@ -313,16 +347,17 @@ fun QuoteRow(q: Quote, modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-fun IntradayCell(a: IntradayAnalysis?, modifier: Modifier = Modifier) {
+fun IntradayCell(q: Quote, modifier: Modifier = Modifier) {
+    val a = q.intraday
     Column(modifier) {
         if (a == null) {
             Text("—", color = TextSecondary, fontSize = 10.sp)
-            Text("awaiting", color = TextSecondary, fontSize = 8.sp)
+            Text(q.intradayReason ?: "unavailable", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
             return
         }
         if (!a.isAvailable) {
             Text("—", color = TextSecondary, fontSize = 10.sp)
-            Text("no data", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
+            Text(q.intradayReason ?: "insufficient data", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
             return
         }
         val c = when {
@@ -346,7 +381,17 @@ fun IntradayCell(a: IntradayAnalysis?, modifier: Modifier = Modifier) {
             color = if (a.supportBreakdownActive || a.falseBreakdown || a.supportApproaching || a.supportRetest) c else TextSecondary,
             fontSize = 8.sp, maxLines = 1,
         )
+        Text(
+            "${intradayProviderShort(q)} · ${q.intradayQuality?.name ?: "DELAYED"}",
+            color = TextSecondary, fontSize = 7.sp, maxLines = 1,
+        )
     }
+}
+
+fun intradayProviderShort(q: Quote): String = when (q.intradayProvider) {
+    IntradayProvider.YAHOO -> if (q.intradayFallbackFrom != null) "YH FB" else "YH"
+    IntradayProvider.ALPACA_IEX -> "IEX"
+    IntradayProvider.NONE -> "N/A"
 }
 
 fun extendedLine(q: Quote): String? {
@@ -412,7 +457,10 @@ fun RefreshFooter(refresh: RefreshState, onRefresh: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Text(if (refresh.lastSuccessMillis > 0L) "Updated ${hm(refresh.lastSuccessMillis)}" else "Updated —", color = TextSecondary, fontSize = 12.sp)
+            Column {
+                Text(if (refresh.lastSuccessMillis > 0L) "Updated ${hm(refresh.lastSuccessMillis)}" else "Updated —", color = TextSecondary, fontSize = 12.sp)
+                refresh.lastError?.let { Text(it, color = Yellow, fontSize = 9.sp, maxLines = 1) }
+            }
         }
     }
 }
@@ -449,6 +497,17 @@ fun DetailScreen(
                 (q.displayTimestampMillis?.let { fullTime(it) } ?: "timestamp unavailable"),
             color = TextSecondary, fontSize = 10.sp,
         )
+        q.freshness?.let {
+            Text(
+                "${it.state.name} · ${WaitExplanation.ageLabel(it.ageMillis)} · " +
+                    "provider ${q.displayTimestampMillis?.let { fullTime(it) } ?: "timestamp unavailable"}",
+                color = if (it.isUsable) TextSecondary else Yellow,
+                fontSize = 10.sp,
+            )
+        }
+        if (q.signal == Signal.WAIT) {
+            Text(WaitExplanation.full(q), color = Yellow, fontSize = 11.sp, lineHeight = 15.sp)
+        }
         Spacer(Modifier.height(12.dp))
         DailyMetricsSection(q)
         Spacer(Modifier.height(10.dp))
@@ -469,7 +528,7 @@ fun DetailScreen(
         Spacer(Modifier.height(6.dp))
         AnalysisSection(q.analysis)
         Spacer(Modifier.height(18.dp))
-        IntradaySection(q.intraday)
+        IntradaySection(q)
         Spacer(Modifier.height(18.dp))
         ReferenceLevelsSection(q.referenceLevels)
         Spacer(Modifier.height(18.dp))
@@ -537,13 +596,21 @@ fun IntradayAlertBanner(q: Quote, a: IntradayAnalysis) {
     }
 }
 @Composable
-fun IntradaySection(a: IntradayAnalysis?) {
+fun IntradaySection(q: Quote) {
+    val a = q.intraday
     Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(14.dp)) {
         Text("INTRADAY INTELLIGENCE", color = TextSecondary, fontSize = 9.sp)
         Spacer(Modifier.height(5.dp))
+        Text(
+            "${WaitExplanation.providerLabel(q)} · ${q.intradayQuality?.name ?: "UNAVAILABLE"}" +
+                (q.intradayFallbackFrom?.let { " · $it" } ?: ""),
+            color = if (q.intradayProvider == IntradayProvider.NONE) Yellow else TextSecondary,
+            fontSize = 10.sp,
+        )
         if (a == null) {
-            Text("Awaiting Alpaca IEX data", color = Yellow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("Configure Alpaca credentials in the ALPACA settings screen. The daily signal is unchanged.", color = TextSecondary, fontSize = 10.sp)
+            Text("Intraday data unavailable", color = Yellow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(q.intradayReason ?: "Yahoo intraday data is not available for this ticker.", color = TextSecondary, fontSize = 10.sp)
+            Text("The daily signal is unchanged.", color = TextSecondary, fontSize = 9.sp)
             return
         }
         if (a.classification == com.mag7pulse.tracker.analysis.IntradayClassification.INSUFFICIENT_DATA) {

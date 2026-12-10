@@ -12,8 +12,6 @@ import com.mag7pulse.tracker.alpaca.AlpacaUiState
 import com.mag7pulse.tracker.alpaca.CredentialState
 import com.mag7pulse.tracker.alpaca.KeystoreCredentialVault
 import com.mag7pulse.tracker.analysis.HistoricalResearchEngine
-import com.mag7pulse.tracker.analysis.IntradayInput
-import com.mag7pulse.tracker.analysis.IntradayIntelligenceEngine
 import com.mag7pulse.tracker.analysis.ResearchInput
 import com.mag7pulse.tracker.analysis.ResearchPeriod
 import com.mag7pulse.tracker.analysis.Timeframe
@@ -24,10 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _quotes = MutableStateFlow<List<Quote>>(emptyList())
@@ -44,13 +38,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val credentialManager = AlpacaCredentialManager(KeystoreCredentialVault(app))
     private val alpacaClient = AlpacaClient(credentialsProvider = { credentialManager.current() })
     private val alpacaProvider = AlpacaProvider(alpacaClient)
+    private val intradayCoordinator = IntradayCoordinator(alpacaProvider)
+    private val signalChangeStore = SharedPreferencesSignalChangeStore(app)
+
+    private val _signalHistory = MutableStateFlow(signalChangeStore.events())
+    val signalHistory: StateFlow<List<SignalChangeEvent>> = _signalHistory.asStateFlow()
+    private val _signalChangeNotifications = MutableStateFlow(SignalChangeMonitor.enabled(app))
+    val signalChangeNotifications: StateFlow<Boolean> = _signalChangeNotifications.asStateFlow()
 
     private val _alpacaState = MutableStateFlow(
         AlpacaUiState(
             credentialState = if (credentialManager.isConfigured()) CredentialState.CONFIGURED else CredentialState.NOT_CONFIGURED,
             keyHint = credentialManager.keyHint(),
             persistent = credentialManager.isPersistent,
-            feedStatus = if (credentialManager.isConfigured()) "Alpaca configured; test connection" else "Alpaca not configured",
+            feedStatus = if (credentialManager.isConfigured()) "Alpaca configured; test connection" else "Alpaca not configured; Yahoo intraday active",
         ),
     )
     val alpacaState: StateFlow<AlpacaUiState> = _alpacaState.asStateFlow()
@@ -64,9 +65,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val result = Repository.fetchAll(diagnosticsTracker) { q -> publishPartial(q) }
             enrichWithAlpaca(result)
         },
-        onSuccess = { result, _ ->
+        onSuccess = { result, now ->
             _quotes.value = ordered(result.quotes)
-            SignalNotifier.check(getApplication(), result.quotes)
+            if (result.failures.isEmpty()) {
+                SignalChangeMonitor.check(getApplication(), result.quotes, true, now)
+                _signalHistory.value = signalChangeStore.events()
+            }
         },
         diagnostics = diagnosticsTracker,
     )
@@ -112,78 +116,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ProcessLogger.log(LogCategory.REFRESH, "Watchlist order reset to default")
     }
 
+    fun setSignalChangeNotifications(enabled: Boolean) {
+        SignalChangeMonitor.setEnabled(getApplication(), enabled)
+        _signalChangeNotifications.value = enabled
+    }
+
+    fun clearSignalHistory() {
+        signalChangeStore.clearHistory()
+        _signalHistory.value = emptyList()
+    }
+
     private suspend fun enrichWithAlpaca(result: FetchResult): FetchResult {
         if (!credentialManager.isConfigured()) {
             _alpacaState.update {
                 it.copy(
                     credentialState = CredentialState.NOT_CONFIGURED,
-                    feedStatus = "Alpaca not configured; intraday and 14D/30D unavailable",
+                    feedStatus = "Alpaca not configured; Yahoo intraday active",
                 )
             }
             return result
         }
-        return try {
-            val now = System.currentTimeMillis()
-            val session = sessionBounds(now)
-            val bundles = withContext(Dispatchers.IO) {
-                val one = alpacaProvider.fetchIexIntraday(TICKERS.map { it.providerSymbol }, session.first, now)
-                val five = runCatching {
-                    alpacaProvider.fetchIexBars(TICKERS.map { it.providerSymbol }, Timeframe.M5, session.first, now)
-                }.getOrNull()
-                val fifteen = runCatching {
-                    alpacaProvider.fetchIexBars(TICKERS.map { it.providerSymbol }, Timeframe.M15, session.first, now)
-                }.getOrNull()
-                Triple(one, five, fifteen)
-            }
-            val bundle = bundles.first
-            val analyses = TICKERS.associate { ticker ->
-                val series = bundle.series[ticker.providerSymbol]
-                val quote = result.quotes.firstOrNull { it.symbol == ticker.symbol }
-                val input = IntradayInput(
-                    symbol = ticker.symbol,
-                    nowMillis = now,
-                    sessionOpenMillis = session.first,
-                    sessionCloseMillis = session.second,
-                    previousDayHigh = quote?.resistance?.takeIf { it > 0.0 },
-                    previousDayLow = quote?.support?.takeIf { it > 0.0 },
-                    previousDayClose = quote?.prevClose,
-                    oneMinute = series,
-                    fiveMinute = bundles.second?.series?.get(ticker.providerSymbol),
-                    fifteenMinute = bundles.third?.series?.get(ticker.providerSymbol),
-                    feedLabel = AlpacaFeed.IEX.label,
-                    providerTimestampMillis = bundle.providerTimestampMillis,
-                    retrievalTimestampMillis = bundle.retrievalTimestampMillis,
+        val now = System.currentTimeMillis()
+        val enrichment = intradayCoordinator.enrich(result.quotes, now)
+        if (enrichment.alpacaError != null) {
+            val invalid = enrichment.alpacaErrorCode == 401
+            _alpacaState.update {
+                it.copy(
+                    credentialState = if (invalid) CredentialState.INVALID else CredentialState.ERROR,
+                    feedStatus = "Alpaca IEX unavailable: ${enrichment.alpacaError}; Yahoo intraday remains active",
                 )
-                ticker.symbol to IntradayIntelligenceEngine.analyze(input)
             }
+            ProcessLogger.log(LogCategory.PROVIDER, "Alpaca IEX request failed: ${enrichment.alpacaErrorCode ?: "error"}")
+        } else {
             _alpacaState.update {
                 it.copy(
                     credentialState = CredentialState.VALID,
-                    feedStatus = "IEX partial-market live · ${analyses.values.count { a -> a.isAvailable }}/11 symbols analyzed",
+                    feedStatus = "IEX ${enrichment.alpacaAnalyzed}/11; Yahoo fallback ${enrichment.yahooFallback}",
                     message = null,
                 )
             }
-            val enriched = result.quotes.map { q -> q.copy(intraday = analyses[q.symbol]) }
-            result.copy(quotes = enriched)
-        } catch (e: AlpacaApiException) {
-            _alpacaState.update {
-                it.copy(
-                    credentialState = if (e.statusCode == 401) CredentialState.INVALID else CredentialState.ERROR,
-                    feedStatus = "Alpaca IEX unavailable: ${safeMessage(e)}",
-                )
-            }
-            ProcessLogger.log(LogCategory.PROVIDER, "Alpaca IEX request failed: ${e.statusCode}")
-            result
-        } catch (e: Exception) {
-            _alpacaState.update {
-                it.copy(
-                    credentialState = CredentialState.ERROR,
-                    feedStatus = "Alpaca IEX unavailable: ${safeMessage(e)}",
-                )
-            }
-            ProcessLogger.log(LogCategory.PROVIDER, "Alpaca IEX request failed: ${safeMessage(e)}")
-            result
+            ProcessLogger.log(
+                LogCategory.PROVIDER,
+                "Intraday route: IEX ${enrichment.alpacaAnalyzed}/11, Yahoo fallback ${enrichment.yahooFallback}",
+            )
         }
+        return result.copy(quotes = enrichment.quotes)
     }
 
     fun saveAlpacaCredentials(keyId: String, secret: String, remember: Boolean) {
@@ -206,7 +183,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         credentialManager.clear()
         _alpacaState.value = AlpacaUiState(
             credentialState = CredentialState.NOT_CONFIGURED,
-            feedStatus = "Alpaca not configured; intraday and 14D/30D unavailable",
+            feedStatus = "Alpaca not configured; Yahoo intraday active; 14D/30D research requires Alpaca",
         )
         _research.value = emptyMap()
         ProcessLogger.log(LogCategory.PROVIDER, "Alpaca credentials cleared")
@@ -305,15 +282,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshNow() {
         ProcessLogger.log(LogCategory.REFRESH, "Manual refresh requested")
         refreshController.refreshNow()
-    }
-
-    private fun sessionBounds(nowMillis: Long): Pair<Long, Long> {
-        val zone = ZoneId.of("America/New_York")
-        val dateTime = Instant.ofEpochMilli(nowMillis).atZone(zone)
-        val date = dateTime.toLocalDate()
-        val open = ZonedDateTime.of(date, LocalTime.of(9, 30), zone).toInstant().toEpochMilli()
-        val close = ZonedDateTime.of(date, ExchangeCalendar.regularClose(date), zone).toInstant().toEpochMilli()
-        return open to close
     }
 
     private fun safeMessage(t: Throwable): String {

@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.time.Instant
 
 enum class AlpacaFeed(val apiValue: String, val label: String) {
-    IEX("iex", "IEX — partial-market real-time"),
+    IEX("iex", "Alpaca IEX — partial-market real-time"),
     SIP("sip", "SIP — consolidated, 15-minute delayed"),
 }
 

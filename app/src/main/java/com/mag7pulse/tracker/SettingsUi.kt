@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,10 @@ import com.mag7pulse.tracker.alpaca.CredentialState
 @Composable
 fun AlpacaSettingsScreen(
     state: AlpacaUiState,
+    signalChangeNotifications: Boolean,
+    signalHistoryCount: Int,
+    onSignalChangeNotificationsChanged: (Boolean) -> Unit,
+    onOpenSignalHistory: () -> Unit,
     onSave: (String, String, Boolean) -> Unit,
     onTest: () -> Unit,
     onClear: () -> Unit,
@@ -68,7 +73,7 @@ fun AlpacaSettingsScreen(
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickableNoRipple(onBack))
         Spacer(Modifier.height(12.dp))
         Text("Mag Pulse", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("1.5 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("1.6 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Alpaca Market Data", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Read-only market data. No trading, orders or account changes.", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
@@ -130,6 +135,19 @@ fun AlpacaSettingsScreen(
             Text(it, color = if (state.credentialState == CredentialState.INVALID) Red else TextSecondary, fontSize = 11.sp)
         }
         Spacer(Modifier.height(18.dp))
+        Text("Signal change monitor", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Notify on daily signal changes", color = TextPrimary, fontSize = 13.sp)
+                Text("CALL/PUT/WAIT transitions from fresh, valid data. Local history only.", color = TextSecondary, fontSize = 10.sp)
+            }
+            Switch(checked = signalChangeNotifications, onCheckedChange = onSignalChangeNotificationsChanged)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Local history: $signalHistoryCount events", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenSignalHistory) { Text("VIEW HISTORY") }
+        }
+        Spacer(Modifier.height(18.dp))
         Text("Verification by symbol", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         if (state.verification.isEmpty()) {
@@ -160,7 +178,7 @@ fun AlpacaSettingsScreen(
         Spacer(Modifier.height(12.dp))
         Text("About Mag Pulse", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Mag Pulse 1.5 · package com.mag7pulse.tracker. Informational market research only; " +
+            "Mag Pulse 1.6 · package com.mag7pulse.tracker. Informational market research only; " +
                 "no options instructions, trade recommendations or guaranteed price levels.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
@@ -214,3 +232,44 @@ private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
         interactionSource = MutableInteractionSource(),
         onClick = onClick,
     )
+
+
+@Composable
+fun SignalHistoryScreen(
+    events: List<SignalChangeEvent>,
+    onClear: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler { onBack() }
+    Column(
+        Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState())
+            .statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickableNoRipple(onBack))
+        Spacer(Modifier.height(12.dp))
+        Text("Signal history", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Local only · no brokerage or personal data", color = TextSecondary, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        if (events.isEmpty()) {
+            Text("No signal changes recorded yet.", color = TextSecondary, fontSize = 12.sp)
+        } else {
+            events.forEach { e ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(e.symbol, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${e.previous.name} → ${e.current.name}", color = sigColor(e.current), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(fullTime(e.timestampMillis) + " · " + e.provider + " · " + e.quality, color = TextSecondary, fontSize = 9.sp)
+                    Text(e.explanation, color = TextSecondary, fontSize = 10.sp, lineHeight = 14.sp)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = onClear) { Text("CLEAR HISTORY") }
+        Text(
+            "Signal changes are informational only. They are not buy, sell, options or trading instructions.",
+            color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
+        )
+    }
+}

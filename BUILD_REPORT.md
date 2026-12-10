@@ -1,156 +1,173 @@
-# Mag Pulse 1.5 — Build Report
+# Mag Pulse 1.6 — Build Report
 
-Date: 2026-12-10
-Repository: `ramachandra1214-cloud/Mag7`
-Branch: `v1.5-consolidated`
-Starting branch: `v1.4-intraday`
-Starting commit: `ab3a2aa` (`Remove self-referential ZIP hash from build report`)
-Implementation commit: `3c59231` (`Release Mag Pulse 1.5 consolidated market intelligence`)
-Package: `com.mag7pulse.tracker`
-Version: `1.5` (versionCode `6`)
-Build type: debug
-Official display name: **Mag Pulse**
+Status: **debug APK built and inspected locally**. No physical-device install was
+performed because no Android device was attached.
 
-## Feature comparison: v1.3 vs v1.4 vs v1.5
+## Baseline and branch
 
-| Area | v1.3 | v1.4 | v1.5 |
-|---|---|---|---|
-| Watchlist | 8 symbols | 11 symbols, but reduced main-screen experience | All 11 always represented, including unavailable placeholders |
-| Daily signal | Full analysis/detail | Retained, but crowded by new sections | Retained and restored with explicit daily metrics, provider, quality and timestamps |
-| Detail chart | Daily chart | Retained | Retained with daily open/high/low/prev close and reference levels |
-| Extended hours | Valid timestamped values | Retained in one line | Dedicated section with price, change, timestamp, source and quality |
-| Intraday | None | Alpaca IEX layer, limited support-event visibility | Full layer plus explicit approaching/breakdown/retest/false-breakdown banner |
-| Historical research | None | 14D/30D SIP statistics | Retained, with actual sample/dates, max-move timestamps and reasons |
-| Ticker order | Fixed | Fixed/provider order | Long-press drag/drop, persistent, reset |
-| Manual refresh | Footer icon | Footer icon only | Header icon plus footer, spinner and timestamp |
-| App name | Mag 7 Pulse | Mag 7 Pulse | Mag Pulse |
+- Repository: `ramachandra1214-cloud/Mag7`
+- Baseline branch: `v1.5-consolidated`
+- Baseline commit: `fa6c65c9c984f2f4ebc2dde916296c087d727f8c`
+- Implementation branch: `v1.6-yahoo-intraday-branding`
+- Version: `1.6`, versionCode `7`
+- Package: `com.mag7pulse.tracker`
+- User-facing name: **Mag Pulse**
+- Protected refs left untouched: `mag7-pulse`, `mag7-pulse-v1.3-debug`,
+  `mag7-pulse-v1.5-debug`
 
-The useful v1.3 detail information was not removed to shorten the screen. The
-v1.5 detail screen keeps the older daily analysis and decision diagnostics and
-adds the v1.4 intraday/research material.
+## Build commands
 
-## Result
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk
+export PATH=$JAVA_HOME/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/android-sdk/cmake/3.22.1/bin:$PATH
 
-```text
 ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
-BUILD SUCCESSFUL — 161 tests, 0 failures, 0 errors, 5 opt-in tests skipped
-
 ./gradlew :app:assembleDebug --no-daemon --console=plain
-BUILD SUCCESSFUL
 ```
 
-APK:
+Results:
 
-```text
-app/build/outputs/apk/debug/app-debug.apk
-8,709,810 bytes
-SHA-256 f8d9997dab6470966dc3b90284ba14388480413271384b10afa02514f0b52b25
-```
+- `:app:testDebugUnitTest`: **BUILD SUCCESSFUL**
+- `:app:assembleDebug`: **BUILD SUCCESSFUL**
 
-`aapt dump badging`:
+## APK evidence
 
-```text
-package: name='com.mag7pulse.tracker' versionCode='6' versionName='1.5'
-compileSdkVersion='34'
-sdkVersion:'26'
-targetSdkVersion:'34'
-application-label:'Mag Pulse'
-launchable-activity: com.mag7pulse.tracker.MainActivity
-```
+Path: `app/build/outputs/apk/debug/app-debug.apk`
 
-`apksigner verify --print-certs`:
+- Size: **8,813,728 bytes** (8.41 MiB)
+- SHA-256: `3b3dd02a61df381acfcfa148a814f8a7abd44d0d04eb6412dedf6ec83c1e529d`
+- Package: `com.mag7pulse.tracker`
+- versionCode: `7`
+- versionName: `1.6`
+- minSdk: `26`
+- targetSdk: `34`
+- compileSdk: `34`
+- Launcher activity: `com.mag7pulse.tracker.MainActivity`
+- Application label: `Mag Pulse`
+- Launcher icon: adaptive `res/mipmap-anydpi-v26/ic_launcher.xml`
+- Signer: `CN=Android Debug, O=Android, C=US`
+- Signer SHA-256:
+  `384d475b4f0642bec460da2026aca263c5b68692c8679a6c930dcb1cd43ea3fa`
+- Signature verified with `apksigner verify --print-certs`.
+- Package/version/launcher/icon inspected with `aapt dump badging`.
+- APK contains the new adaptive icon, monochrome icon, splash background and
+  `logo_mag_pulse_wordmark.png`.
 
-```text
-Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
-Signer #1 certificate SHA-256 digest:
-384d475b4f0642bec460da2026aca263c5b68692c8679a6c930dcb1cd43ea3fa
-```
+## What was implemented and fixed
 
-The v1.4 release APK was downloaded and inspected. It has the same package,
-same certificate SHA-256 digest and versionCode 5. v1.5 has versionCode 6, so an
-in-place upgrade is compatible. No uninstall is required to keep app data.
+### Data and analysis
 
-## What was fixed or completed
+- Yahoo chart remains the primary daily/regular/extended source. Its request now
+  uses `interval=1m&range=1d&includePrePost=true`.
+- Added `YahooIntradaySource` and `IntradayCoordinator`:
+  - Yahoo 1m from the existing chart response.
+  - Yahoo 5m/15m from `YahooHistoryClient` when 1m is insufficient.
+  - Alpaca IEX is used only when every requested IEX bar validates.
+  - Per-ticker fallback to Yahoo; IEX and SIP are never mixed.
+  - Explicit reasons when both providers are unavailable.
+- Added `SessionBounds`/`MarketSession` and `FreshnessPolicy`:
+  - Regular session 09:30–16:00 ET, pre/after/overnight windows.
+  - Provider timestamp, age, threshold and reason are carried on each quote.
+  - Missing timestamp is `UNAVAILABLE`.
+  - Stale/unavailable quotes cannot produce CALL/PUT.
+- Stooq live requests are not made. Parser compatibility remains.
+- No mock price is used in production. Mock fixtures are test-only.
+- Added explicit provider labels:
+  - `Yahoo — delayed`
+  - `Alpaca IEX — partial-market real-time`
+  - `SIP consolidated — delayed at least 15 minutes`
+  - `Yahoo fallback — Alpaca unavailable`
 
-### Watchlist and ordering
+### Freshness measurement and adjustment
 
-- All 11 symbols are initialized as explicit unavailable placeholders, so a
-  provider failure cannot make a ticker disappear.
-- Added `TickerOrderRepository` and `SharedPreferencesTickerOrderStorage`.
-- Long-press drag/drop uses stable symbol keys and `animateItemPlacement`.
-- A completed drag suppresses the row click, preventing accidental detail opens.
-- Order survives refreshes because both partial and complete quote publication
-  pass through the saved order.
-- Added a visible `RESET ORDER` action.
+The first live run exposed VEEV at **65.7 seconds** provider age while the rest
+of the watchlist was 0.1–7.1 seconds. A 60-second regular-session threshold would
+have incorrectly marked that healthy quote `STALE`. The regular threshold is
+therefore **120 seconds**; extended-hours remains **300 seconds**. This is a
+conservative, measured choice, not a claim that Yahoo is statistically reliable.
 
-### Manual refresh
+### Wait explanations
 
-- Added a visible header refresh icon in addition to the existing footer control.
-- Both show a spinner while refreshing.
-- Manual and automatic refreshes share the existing `RefreshController` mutex;
-  overlapping requests are ignored.
-- The last successful update timestamp remains in the footer.
-- Manual refresh does not stop or disable the 30-second foreground loop.
-- WorkManager remains a 15-minute background safety net, with its limitations
-  stated in the UI and documentation.
+- `WaitExplanation` shows:
+  - stale/unavailable reasons first;
+  - the candidate and basis;
+  - actual failed check labels and details;
+  - actual values/thresholds from decision diagnostics;
+  - a concise row-level WAIT reason.
+- All six CALL/PUT/WAIT transitions have a deterministic explanation.
 
-### Intraday support events
+### Signal changes and notifications
 
-- Added `SUPPORT_APPROACHING`, `SUPPORT_BREAKDOWN`, `SUPPORT_RETEST` and
-  `POSSIBLE_FALSE_BREAKDOWN` to the existing classification set.
-- A breakdown requires two consecutive completed valid closes below applicable
-  support minus a 0.05% buffer. The previous completed-session low is the primary
-  support; a recent completed swing low is the fallback.
-- Retest requires an active breakdown and a completed bar trading back to support
-  while closing below it.
-- A completed close above support clears the active breakdown and reports a
-  possible false breakdown with recovery timestamp and price.
-- Incomplete, stale, missing and insufficient bars cannot confirm a breakdown.
-- Volume confirmation compares move volume with the prior 20-bar baseline
-  (>= 1.20× = confirmed; otherwise insufficient).
-- Added a main-screen alert banner and the same banner at the top of the detail
-  screen. The banner states that the daily signal is unchanged.
+- Added `SignalChangeEvent`, `SignalChangeTracker`,
+  `SignalChangeMonitor` and local `SharedPreferences` history.
+- First observation sets the baseline; duplicates are suppressed.
+- Stale quotes and failed/partial refreshes do not create events.
+- History is newest first and capped at 200 events.
+- Added settings toggle, history count and history viewer.
+- Android 13+ notification permission is requested; the app checks the
+  permission before posting.
+- Notification IDs are per symbol, so repeated events do not replace an
+  unrelated ticker's notification.
+- Options-position architecture is separate (`OptionsContractReference`,
+  `OptionsPositionMonitor`); there is no brokerage, account or order path.
 
-### Restored detail information
+### UI and branding
 
-- Daily open, day high, day low and previous close.
-- Daily signal confidence, distance, provider, quality and timestamp.
-- Dedicated valid/timestamped extended-hours section.
-- Historical reference levels with method, period, source, timestamp and
-  current/broken/retested/stale status.
-- Full intraday metrics, direction map, high/low, support/resistance references,
-  breakout/failed-breakout/reversal state, completed-bar confirmation, provider,
-  retrieval time and freshness.
-- Research sample size, actual dates, maximum-move timestamps, reasons and
-  insufficient-sample warning.
+- Added 1m/5m/15m provider and freshness display to diagnostics.
+- Added freshness line and WAIT explanation to the detail screen.
+- Added signal-change history navigation and notification toggle.
+- Added Pulse-M adaptive icon, monochrome icon, splash background, brand colors
+  and full wordmark asset.
+- Launcher and in-app name are **Mag Pulse**.
 
-### Name and compatibility
+## Test evidence
 
-- Manifest label now uses `@string/app_name` = **Mag Pulse**.
-- Header, settings, diagnostics, notifications and documentation use **Mag Pulse**.
-- Package remains `com.mag7pulse.tracker`.
-- Repository remains `ramachandra1214-cloud/Mag7`.
-- v1.3/v1.4 tags and releases were not moved or overwritten.
+Offline suite: **204 tests, 0 failures, 0 errors, 6 skipped** (the skipped tests
+are opt-in live/audit tests). See `TEST_RESULTS.md` for the test list.
 
-## Evidence boundaries
+Opt-in live checks were also run:
 
-- No physical Android device or emulator was attached. `adb devices` returned an
-  empty list. Hardware installation, runtime UI rendering, drag gestures,
-  notification delivery and WorkManager execution were **not** tested.
-- No Alpaca credentials were supplied, so no live authenticated Alpaca request
-  was made. Alpaca behavior is covered by deterministic request/parsing tests
-  with a fake transport.
-- Yahoo was tested live with `MAG7_LIVE_TEST=1`; all eleven symbols returned real
-  Yahoo data or an explicit no-data result.
-- Stooq remains an external blocker: keyless CSV access returned HTTP 404 and
-  the historical endpoint returned a JavaScript browser-verification page.
-- The APK is debug-signed, not a Play Store production build.
-- This is informational software, not financial advice.
+- `MAG7_LIVE_TEST=1` live provider test: **2 tests passed**.
+- All 11 tickers returned Yahoo regular quotes and Yahoo intraday analysis.
+- Live 1m completed bar counts were 274–278 per ticker.
+- Live 5m counts were 57; live 15m counts were 124.
+- `MAG7_AUDIT=1` signal audit: **2 tests passed**; no engine threshold changes.
 
-## Release assets
+## Fixes applied during v1.6
 
-- Release tag: `mag7-pulse-v1.5-debug`
-- APK asset: `app-debug.apk`
-- Project ZIP: `MagPulse-Android-v1.5-Project.zip`
+- Corrected the intraday fallback so a no-candle Yahoo response is labelled
+  `UNAVAILABLE`, not falsely “Yahoo available”.
+- Corrected Yahoo’s missing-timestamp fallback to use the last regular bar
+  rather than the first bar of the day.
+- Added cancellation propagation around the optional Alpaca enrichment path so
+  the refresh timeout is not swallowed.
+- Updated Alpaca IEX label to include “Alpaca”.
+- Corrected version/user-agent strings to 1.6.
+- Added missing timestamp/staleness tests and adjusted the regular threshold
+  after live evidence.
+- Fixed test fixtures to avoid floating-point equality assertions.
 
-See the published release for final asset hashes and direct links.
+## Honest limitations
+
+- **No physical-device installation was tested.** `adb` had no attached device.
+- **Alpaca IEX/SIP live access was not tested** because no credentials exist in
+  this environment. Parsing, feed separation, 15-minute SIP bound and error
+  handling are covered by offline tests.
+- **Notifications and WorkManager scheduling were not observed on a device.**
+- **Yahoo is an external service** with no SLA and can rate-limit or change
+  response shape.
+- **Stooq live access remains blocked** by browser verification and is not used.
+- No new v1.6 GitHub release or download link is claimed until assets are
+  actually uploaded.
+
+## Installation
+
+1. Install `app-debug.apk` with `adb install -r app-debug.apk` or a file manager.
+2. Allow notifications on Android 13+.
+3. No brokerage account is required. Alpaca credentials are optional and stored
+   in Android Keystore.
+4. The package name is unchanged, so installing over v1.5 preserves app data.
+
+This app is informational only. It is not financial advice and does not execute
+trades or options instructions.

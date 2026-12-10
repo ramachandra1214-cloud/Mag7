@@ -3,6 +3,7 @@ package com.mag7pulse.tracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
 
 data class FetchResult(
     val quotes: List<Quote>,
@@ -24,6 +26,9 @@ data class RefreshState(
     val lastError: String? = null,
     val warnings: List<String> = emptyList(),
     val lastCycleComplete: Boolean = false,
+    val lastAttemptMillis: Long = 0L,
+    val partial: Boolean = false,
+    val timedOut: Boolean = false,
 )
 
 /**
@@ -36,6 +41,7 @@ class RefreshController(
     private val onSuccess: (FetchResult, Long) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val intervalMs: Long = 30_000L,
+    private val timeoutMs: Long = 60_000L,
     private val diagnostics: DiagnosticsTracker? = null,
 ) {
     private val gate = Mutex()
@@ -68,9 +74,9 @@ class RefreshController(
         if (!gate.tryLock()) return
         val started = clock()
         diagnostics?.beginRefresh(started)
-        _state.update { it.copy(isRefreshing = true, lastError = null) }
+        _state.update { it.copy(isRefreshing = true, lastError = null, lastAttemptMillis = started, timedOut = false) }
         try {
-            val result = fetch()
+            val result = withTimeout(timeoutMs) { fetch() }
             val now = clock()
             onSuccess(result, now)
             val complete = result.failures.isEmpty()
@@ -81,9 +87,24 @@ class RefreshController(
                     lastError = if (complete) null else "${result.failures.size} ticker(s) failed",
                     warnings = result.warnings,
                     lastCycleComplete = complete,
+                    partial = !complete,
+                    timedOut = false,
                 )
             }
             diagnostics?.finishRefresh(now, if (complete) null else "${result.failures.size} ticker(s) failed")
+        } catch (te: TimeoutCancellationException) {
+            val now = clock()
+            diagnostics?.markAllFailed("TIMEOUT", "Refresh timed out", now)
+            diagnostics?.finishRefresh(now, "Refresh timed out")
+            _state.update {
+                it.copy(
+                    isRefreshing = false,
+                    lastError = "Refresh timed out",
+                    lastCycleComplete = false,
+                    partial = true,
+                    timedOut = true,
+                )
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -96,6 +117,7 @@ class RefreshController(
                     isRefreshing = false,
                     lastError = message,
                     lastCycleComplete = false,
+                    partial = true,
                 )
             }
         } finally {
