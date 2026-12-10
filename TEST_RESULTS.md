@@ -1,6 +1,7 @@
 # Mag Pulse 1.6.1 — Test Results
 
 Branch: `v1.6.1-signal-history-ui`
+Commit: `9d71862`
 Version: `1.6.1` (versionCode `8`)
 Package: `com.mag7pulse.tracker`
 
