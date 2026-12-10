@@ -24,6 +24,10 @@ data class SignalChangeEvent(
     val provider: String,
     val quality: String,
     val explanation: String,
+    /** Price at the transition. Null for records created before v1.6.1. */
+    val price: Double? = null,
+    /** Freshness state at the transition, when recorded. */
+    val freshness: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("symbol", symbol)
@@ -33,6 +37,8 @@ data class SignalChangeEvent(
         .put("provider", provider)
         .put("quality", quality)
         .put("explanation", explanation)
+        .put("price", price ?: JSONObject.NULL)
+        .put("freshness", freshness ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject): SignalChangeEvent? = runCatching {
@@ -44,6 +50,8 @@ data class SignalChangeEvent(
                 provider = o.optString("provider", "UNKNOWN"),
                 quality = o.optString("quality", "UNKNOWN"),
                 explanation = o.optString("explanation", ""),
+                price = o.optDouble("price", Double.NaN).takeIf { it.isFinite() && it > 0.0 },
+                freshness = o.optString("freshness", "").takeIf { it.isNotBlank() },
             )
         }.getOrNull()
     }
@@ -143,6 +151,8 @@ class SignalChangeTracker(private val store: SignalChangeStore) {
                 provider = q.displaySource,
                 quality = q.displayQuality.name,
                 explanation = WaitExplanation.change(previous, current),
+                price = q.displayPrice,
+                freshness = q.freshness.let { it.state.name },
             )
             store.setPrevious(q.symbol, current)
             store.append(event)

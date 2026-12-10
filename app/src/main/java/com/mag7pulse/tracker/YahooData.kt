@@ -19,7 +19,7 @@ internal fun httpText(url: String, timeoutMs: Int = 8_000): String {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = timeoutMs
     c.readTimeout = timeoutMs
-    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.6")
+    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) MagPulse/1.6.1")
     try {
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
         return c.inputStream.bufferedReader().use { it.readText() }

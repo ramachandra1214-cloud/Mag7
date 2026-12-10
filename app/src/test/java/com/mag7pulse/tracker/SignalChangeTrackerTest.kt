@@ -48,6 +48,56 @@ class SignalChangeTrackerTest {
         assertTrue(tracker.evaluate(listOf(V16TestData.quoteWithSignal("AAPL", Signal.CALL)), true, now).isEmpty())
     }
 
+    @Test fun recordedEventCarriesTransitionPriceAndFreshness() {
+        val store = InMemorySignalChangeStore()
+        store.setPrevious("AAPL", Signal.PUT)
+        val events = SignalChangeTracker(store).evaluate(
+            listOf(V16TestData.quoteWithSignal("AAPL", Signal.CALL)),
+            true,
+            now,
+        )
+        assertEquals(1, events.size)
+        assertEquals(112.0, events.single().price!!, 0.0)
+        assertEquals("FRESH", events.single().freshness)
+        assertEquals(Sources.YAHOO, events.single().provider)
+        assertEquals(DataQuality.DELAYED.name, events.single().quality)
+    }
+
+    @Test fun differentTickersNeverSharePreviousOrHistory() {
+        val store = InMemorySignalChangeStore()
+        store.setPrevious("AAPL", Signal.PUT)
+        store.setPrevious("MSFT", Signal.WAIT)
+        val tracker = SignalChangeTracker(store)
+        val events = tracker.evaluate(
+            listOf(
+                V16TestData.quoteWithSignal("AAPL", Signal.CALL),
+                V16TestData.quoteWithSignal("MSFT", Signal.PUT),
+            ),
+            true,
+            now,
+        )
+        assertEquals(2, events.size)
+        assertEquals(Signal.CALL, store.previous("AAPL"))
+        assertEquals(Signal.PUT, store.previous("MSFT"))
+        assertEquals(1, store.events().count { it.symbol == "AAPL" })
+        assertEquals(1, store.events().count { it.symbol == "MSFT" })
+    }
+
+    @Test fun unavailableOrInvalidQuoteCannotCreateEvent() {
+        val store = InMemorySignalChangeStore()
+        store.setPrevious("AAPL", Signal.PUT)
+        val tracker = SignalChangeTracker(store)
+        val unavailable = tracker.evaluate(
+            listOf(V16TestData.quoteWithSignal("AAPL", Signal.CALL, FreshnessState.UNAVAILABLE)),
+            true,
+            now,
+        )
+        assertTrue(unavailable.isEmpty())
+        val invalid = V16TestData.quoteWithSignal("AAPL", Signal.CALL).copy(price = 0.0, display = null)
+        assertTrue(tracker.evaluate(listOf(invalid), true, now).isEmpty())
+        assertEquals(Signal.PUT, store.previous("AAPL"))
+    }
+
     @Test fun staleQuoteDoesNotCreateEventOrReplacePrevious() {
         val store = InMemorySignalChangeStore()
         store.setPrevious("AAPL", Signal.PUT)
@@ -114,9 +164,12 @@ class SignalChangeTrackerTest {
         val event = SignalChangeEvent(
             "NVDA", Signal.PUT, Signal.WAIT, now, Sources.YAHOO,
             DataQuality.DELAYED.name, "Bearish conditions are no longer confirmed.",
+            price = 126.55, freshness = FreshnessState.DELAYED.name,
         )
         val restored = SignalChangeEvent.fromJson(event.toJson())
         assertEquals(event, restored)
+        assertEquals(126.55, restored!!.price!!, 0.0)
+        assertEquals("DELAYED", restored.freshness)
         assertFalse(event.toJson().toString().contains("account"))
     }
 }

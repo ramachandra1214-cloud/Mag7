@@ -121,7 +121,7 @@ fun DiagnosticsScreen(
     ) {
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.clickable { onBack() }.padding(vertical = 4.dp))
         Text("Mag Pulse · Diagnostics", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Actual refresh process state · v1.6", color = TextSecondary, fontSize = 11.sp)
+        Text("Actual refresh process state · v1.6.1", color = TextSecondary, fontSize = 11.sp)
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(10.dp)).padding(14.dp)) {
             Text(

@@ -73,7 +73,7 @@ fun AlpacaSettingsScreen(
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickableNoRipple(onBack))
         Spacer(Modifier.height(12.dp))
         Text("Mag Pulse", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("1.6 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("1.6.1 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Alpaca Market Data", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Read-only market data. No trading, orders or account changes.", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
@@ -178,7 +178,7 @@ fun AlpacaSettingsScreen(
         Spacer(Modifier.height(12.dp))
         Text("About Mag Pulse", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Mag Pulse 1.6 · package com.mag7pulse.tracker. Informational market research only; " +
+            "Mag Pulse 1.6.1 · package com.mag7pulse.tracker. Informational market research only; " +
                 "no options instructions, trade recommendations or guaranteed price levels.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
@@ -251,17 +251,10 @@ fun SignalHistoryScreen(
         Text("Local only · no brokerage or personal data", color = TextSecondary, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
         if (events.isEmpty()) {
-            Text("No signal changes recorded yet.", color = TextSecondary, fontSize = 12.sp)
+            Text(SignalHistoryPresentation.EMPTY_MESSAGE, color = TextSecondary, fontSize = 12.sp)
         } else {
-            events.forEach { e ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(e.symbol, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("${e.previous.name} → ${e.current.name}", color = sigColor(e.current), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(fullTime(e.timestampMillis) + " · " + e.provider + " · " + e.quality, color = TextSecondary, fontSize = 9.sp)
-                    Text(e.explanation, color = TextSecondary, fontSize = 10.sp, lineHeight = 14.sp)
-                }
+            events.sortedByDescending { it.timestampMillis }.forEach { e ->
+                SignalHistoryRow(e, showSymbol = true)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
             }
         }

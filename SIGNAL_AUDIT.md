@@ -312,3 +312,32 @@ A check can fail for more than one reason, so counts are not mutually exclusive.
 - The app never labels Yahoo or SIP as `LIVE`.
 - Alpaca IEX is optional; if it is absent, Yahoo is used per ticker.
 - SIP history remains research-only and is labelled delayed at least 15 minutes.
+
+---
+
+# v1.6.1 addendum — UI and signal-history presentation only
+
+v1.6.1 does not change the signal engine or any signal threshold. The v1.6 audit
+results above remain the latest engine evidence:
+
+- Multi-timeframe audit: 649 bars, 378 candidates, 34 signals.
+- Daily-only audit: 2,750 bars, 1,585 candidates, 54 signals.
+- No threshold or scoring change was made.
+
+The v1.6.1 work is limited to:
+
+- A compact home row that shows only symbol, price, current signal, source,
+  quality and freshness.
+- WAIT explanations retained on the individual stock detail screen.
+- A per-ticker **Last 5 Signal Changes** section on the detail screen.
+- New signal-change records carrying the transition price and freshness.
+- Legacy history records remaining readable without a fabricated price.
+
+Signal history is still created only by the existing `SignalChangeTracker` when
+a validated signal genuinely changes. Duplicate, unchanged, stale, unavailable,
+invalid or partial-refresh observations do not create records. The current
+signal is displayed separately from the historical rows.
+
+The full v1.6.1 test suite reports **218 tests, 0 failures, 0 errors, 6 skipped**.
+The six skipped tests are the opt-in live/audit tests. No engine audit result was
+re-run or rewritten for this UI-only release.

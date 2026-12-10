@@ -109,7 +109,7 @@ fun App(vm: MainViewModel) {
             else -> selected = null
         }
     }
-    val selectedQuote = quotes.firstOrNull { it.symbol == selected }
+    val selectedQuote = AppNavigation.selectedQuote(quotes, selected)
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
             showSignalHistory -> SignalHistoryScreen(
@@ -133,6 +133,7 @@ fun App(vm: MainViewModel) {
                 q = selectedQuote,
                 refresh = refresh,
                 research = research,
+                signalHistory = signalHistory,
                 onLoadResearch = vm::loadResearch,
                 onBack = { selected = null },
             )
@@ -172,14 +173,11 @@ fun MainScreen(
             dragJustFinished = false
         }
     }
-    val rowHeightPx = with(LocalDensity.current) { 68.dp.toPx() }
-    val activeEvent = quotes.mapNotNull { q -> q.intraday?.let { q to it } }
-        .firstOrNull { (_, a) -> a.isSignificantEvent }
+    val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         MainHeader(alpaca, refresh, onRefresh, onDiagnostics, onSettings)
         ColumnHeader()
         OrderHint(onResetOrder)
-        activeEvent?.let { (q, a) -> IntradayAlertBanner(q, a) }
         if (quotes.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Green, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
@@ -303,95 +301,29 @@ fun alpacaStatusLabel(state: CredentialState): Pair<String, Color> = when (state
 @Composable
 fun ColumnHeader() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Text("TICKER", Modifier.weight(.13f), color = TextSecondary, fontSize = 9.sp)
-        Text("PRICE", Modifier.weight(.25f), color = TextSecondary, fontSize = 9.sp)
-        Text("SIGNAL", Modifier.weight(.12f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
-        Text("INTRADAY", Modifier.weight(.28f), color = TextSecondary, fontSize = 9.sp)
-        Text("SUP / RES", Modifier.weight(.22f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
+        Text("TICKER", Modifier.weight(.14f), color = TextSecondary, fontSize = 9.sp)
+        Text("PRICE", Modifier.weight(.24f), color = TextSecondary, fontSize = 9.sp)
+        Text("SIGNAL", Modifier.weight(.15f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.Center)
+        Text("SOURCE / FRESHNESS", Modifier.weight(.47f), color = TextSecondary, fontSize = 9.sp, textAlign = TextAlign.End)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
 }
 
 @Composable
 fun QuoteRow(q: Quote, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val summary = q.homeSummary()
     Row(
-        modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(q.symbol, Modifier.weight(.13f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.weight(.25f)) {
-            Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "${q.displaySource} · ${q.display?.qualityLabel ?: q.displayQuality.name}" +
-                    (q.displayTimestampMillis?.let { " · " + hm(it) } ?: ""),
-                color = TextSecondary, fontSize = 7.sp, maxLines = 1,
-            )
-            extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 8.sp, maxLines = 1) }
-            WaitExplanation.short(q)?.let {
-                Text("WAIT: $it", color = Yellow, fontSize = 7.sp, maxLines = 1)
-            }
-        }
-        Box(Modifier.weight(.12f), contentAlignment = Alignment.Center) { SignalBadge(q.signal) }
-        IntradayCell(q, Modifier.weight(.28f))
-        Column(Modifier.weight(.22f), horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SUP ", color = TextSecondary, fontSize = 8.sp)
-                Text(if (q.support > 0.0) f2(q.support) else "—", color = Red.copy(alpha = .9f), fontSize = 10.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("RES ", color = TextSecondary, fontSize = 8.sp)
-                Text(if (q.resistance > 0.0) f2(q.resistance) else "—", color = Green.copy(alpha = .9f), fontSize = 10.sp)
-            }
+        Text(summary.symbol, Modifier.weight(.14f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(summary.priceText, Modifier.weight(.24f), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.weight(.15f), contentAlignment = Alignment.Center) { SignalBadge(summary.signal) }
+        Column(Modifier.weight(.47f), horizontalAlignment = Alignment.End) {
+            Text(summary.source, color = TextPrimary, fontSize = 10.sp, maxLines = 1)
+            Text("${summary.quality} · ${summary.freshness}", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
         }
     }
-}
-
-@Composable
-fun IntradayCell(q: Quote, modifier: Modifier = Modifier) {
-    val a = q.intraday
-    Column(modifier) {
-        if (a == null) {
-            Text("—", color = TextSecondary, fontSize = 10.sp)
-            Text(q.intradayReason ?: "unavailable", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
-            return
-        }
-        if (!a.isAvailable) {
-            Text("—", color = TextSecondary, fontSize = 10.sp)
-            Text(q.intradayReason ?: "insufficient data", color = TextSecondary, fontSize = 8.sp, maxLines = 1)
-            return
-        }
-        val c = when {
-            a.falseBreakdown -> Yellow
-            a.supportBreakdownActive -> Red
-            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.UP -> Green
-            a.direction == com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> Red
-            else -> Yellow
-        }
-        val arrow = when (a.direction) {
-            com.mag7pulse.tracker.analysis.IntradayDirection.UP -> "▲"
-            com.mag7pulse.tracker.analysis.IntradayDirection.DOWN -> "▼"
-            else -> "●"
-        }
-        Text(
-            "$arrow ${a.change15m?.let { pct(it) } ?: "—"}",
-            color = c, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        )
-        Text(
-            a.compactLabel,
-            color = if (a.supportBreakdownActive || a.falseBreakdown || a.supportApproaching || a.supportRetest) c else TextSecondary,
-            fontSize = 8.sp, maxLines = 1,
-        )
-        Text(
-            "${intradayProviderShort(q)} · ${q.intradayQuality?.name ?: "DELAYED"}",
-            color = TextSecondary, fontSize = 7.sp, maxLines = 1,
-        )
-    }
-}
-
-fun intradayProviderShort(q: Quote): String = when (q.intradayProvider) {
-    IntradayProvider.YAHOO -> if (q.intradayFallbackFrom != null) "YH FB" else "YH"
-    IntradayProvider.ALPACA_IEX -> "IEX"
-    IntradayProvider.NONE -> "N/A"
 }
 
 fun extendedLine(q: Quote): String? {
@@ -470,6 +402,7 @@ fun DetailScreen(
     q: Quote,
     refresh: RefreshState,
     research: Map<String, ResearchUiState>,
+    signalHistory: List<SignalChangeEvent>,
     onLoadResearch: (String, ResearchPeriod) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -491,6 +424,7 @@ fun DetailScreen(
         Spacer(Modifier.height(12.dp))
         PriceChart(q)
         Spacer(Modifier.height(14.dp))
+        Text("CURRENT SIGNAL", color = TextSecondary, fontSize = 9.sp)
         SignalBadge(q.signal, big = true)
         Text(
             "Daily ${q.signal.name} · ${q.display?.qualityLabel ?: q.displayQuality.name} · ${q.displaySource} · " +
@@ -508,6 +442,11 @@ fun DetailScreen(
         if (q.signal == Signal.WAIT) {
             Text(WaitExplanation.full(q), color = Yellow, fontSize = 11.sp, lineHeight = 15.sp)
         }
+        Spacer(Modifier.height(16.dp))
+        TickerSignalHistorySection(
+            symbol = q.symbol,
+            events = SignalHistoryPresentation.lastForSymbol(signalHistory, q.symbol),
+        )
         Spacer(Modifier.height(12.dp))
         DailyMetricsSection(q)
         Spacer(Modifier.height(10.dp))
@@ -546,6 +485,46 @@ fun DetailScreen(
                 "Intraday classifications are descriptive research outputs, not predictions or options instructions.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
+    }
+}
+
+@Composable
+fun TickerSignalHistorySection(symbol: String, events: List<SignalChangeEvent>) {
+    Text("Last 5 Signal Changes", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text(
+        "$symbol · recorded transitions only · newest first. The current signal is shown above.",
+        color = TextSecondary, fontSize = 10.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+    if (events.isEmpty()) {
+        Text(SignalHistoryPresentation.EMPTY_MESSAGE, color = TextSecondary, fontSize = 12.sp)
+    } else {
+        events.forEach { event ->
+            SignalHistoryRow(event, showSymbol = false)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+        }
+    }
+}
+
+@Composable
+fun SignalHistoryRow(event: SignalChangeEvent, showSymbol: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                if (showSymbol) "${event.symbol} · ${fullTime(event.timestampMillis)}" else fullTime(event.timestampMillis),
+                color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                SignalHistoryPresentation.transitionText(event),
+                color = sigColor(event.current), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            "Price ${SignalHistoryPresentation.priceText(event)} · " +
+                "${SignalHistoryPresentation.sourceText(event)} · ${SignalHistoryPresentation.qualityText(event)}",
+            color = TextSecondary, fontSize = 9.sp,
+        )
+        Text(event.explanation, color = TextSecondary, fontSize = 10.sp, lineHeight = 14.sp)
     }
 }
 
