@@ -40,10 +40,16 @@ MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
   --tests '*LiveProviderIntegrationTest' --no-daemon --console=plain
 ```
 
-Result: **BUILD SUCCESSFUL**. The live test fetched all eleven symbols and
-verified that each source was Yahoo, Stooq or the explicit no-data marker. It
-also checked that every displayed extended-hours snapshot had a real timestamp
-and price.
+Result: **BUILD SUCCESSFUL**. The live test fetched all eleven symbols from
+Yahoo and verified that every displayed extended-hours snapshot had a real
+timestamp and price. The repository reported one warning: `[Stooq unavailable]`.
+
+Stooq's keyless quote endpoint now returns HTTP 404, and its historical endpoint
+returns a JavaScript browser-verification page. A direct probe on 2026-12-10
+confirmed this external change. Stooq CSV parsing, previous-day selection and
+Yahoo-plus-Stooq merge logic remain covered by unit tests, but live Stooq data
+was not available. This is an external provider blocker, not a build failure,
+and no mock price was substituted.
 
 Sample live output (2026-12-10):
 
@@ -60,8 +66,9 @@ VEEV  regular=272.08  signal=WAIT  support=271.78  resistance=280.39  pre=273.84
 GLD   and SLV were also returned; see the XML report for the full rows.
 ```
 
-All eleven symbols returned real provider data. WAIT is a valid result when the
-policy gates are not met; it is not a test failure.
+All eleven symbols returned real Yahoo provider data. WAIT is a valid result
+when the policy gates are not met; it is not a test failure. The Stooq warning
+is reported above rather than hidden.
 
 ## New and updated tests
 

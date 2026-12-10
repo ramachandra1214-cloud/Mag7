@@ -139,7 +139,12 @@ matched the local files.
 - No Alpaca credentials were supplied, so no live Alpaca request was made.
   Alpaca behavior is verified with deterministic tests of the real request and
   parsing code using a fake transport.
-- Yahoo and Stooq were tested live with `MAG7_LIVE_TEST=1`; all eleven symbols
-  returned real provider data or an explicit no-data result.
+- Yahoo was tested live with `MAG7_LIVE_TEST=1`; all eleven symbols returned
+  real Yahoo provider data or an explicit no-data result.
+- Stooq's keyless CSV endpoint returned HTTP 404 and its historical endpoint
+  returned a JavaScript browser-verification page on 2026-12-10. The live test
+  reported `[Stooq unavailable]`. Stooq parser and fallback logic are covered by
+  unit tests, but live Stooq fallback is an external blocker without an API key.
+  No mock price is substituted.
 - The APK is debug-signed. It is not a Play Store production build.
 - This is informational software, not financial advice.

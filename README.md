@@ -45,7 +45,12 @@ research layer, optional Alpaca market data and 14D/30D historical statistics.
 
 - **Yahoo Finance** consolidated regular-session data is the primary daily
   signal source.
-- **Stooq** is the regular-session and daily-level fallback.
+- **Stooq** is the regular-session and daily-level fallback. As of 2026-12-10
+  Stooq's keyless CSV endpoint returns HTTP 404 and its historical endpoint
+  returns a JavaScript browser-verification page; Stooq now requires an API key
+  for scripted CSV access. The parser and fallback logic remain tested, but the
+  live fallback is currently unavailable without a key. No mock or estimated
+  price is substituted.
 - Extended-hours prices never change the daily signal.
 - Missing data is shown as unavailable and the signal becomes WAIT. No price is
   invented.
@@ -224,7 +229,8 @@ The existing `mag7-pulse` tag and all earlier releases are preserved.
   compromised device, debugger, malicious keyboard or screen-capture tool can
   still expose it. Use a paper-only, read-only Alpaca key.
 - Alpaca Basic, Yahoo and Stooq are external services with no SLA. They can be
-  delayed, rate-limited, changed or unavailable.
+  delayed, rate-limited, changed or unavailable. Stooq's keyless CSV access was
+  blocked during the final validation; Yahoo remained available.
 - IEX is partial-market. SIP free-plan history is delayed at least 15 minutes.
 - Intraday classifications and historical statistics are descriptive research
   outputs, not predictions, recommendations or options instructions.
