@@ -120,6 +120,17 @@ search of the unpacked APK for common key patterns returned no matches.
 - No production code assigns `MOCK`; there is no mock or estimated price path.
   Missing data is unavailable and cannot produce a live intraday classification.
 
+## Published prerelease
+
+- Release page: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/mag7-pulse-v1.4-debug
+- APK asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/app-debug.apk
+- Project ZIP asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/mag7-pulse-v1.4-debug/Mag7Pulse-Android-v1.4-Project.zip
+- APK SHA-256: `34d8518c98e2bd487d05b8fc0d5e0a18d80caa72cf78819e769ba5093709fc88`
+- Project ZIP SHA-256: `e83d1e41aab842c5d616270cb7325353064f738286d5de1778bf07c02a808950`
+
+Both assets were downloaded back from the release and their SHA-256 values
+matched the local files.
+
 ## Evidence boundaries
 
 - No physical Android device or emulator was attached. `adb devices` returned an
