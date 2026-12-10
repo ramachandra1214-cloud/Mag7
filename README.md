@@ -171,6 +171,14 @@ export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/
 ./gradlew :app:assembleDebug --no-daemon --console=plain
 ```
 
+`local.properties` is intentionally excluded from the project ZIP because it is
+machine-specific. Android Studio creates it automatically. For a command-line
+build, create it with:
+
+```properties
+sdk.dir=/opt/android-sdk
+```
+
 Latest local result: **139 tests, 0 failures, 0 errors, 5 skipped** (21 test
 result files). The live Yahoo/Stooq test was also run with `MAG7_LIVE_TEST=1`
 and passed for all 11 instruments. See `TEST_RESULTS.md` and `BUILD_REPORT.md`.
