@@ -14,6 +14,13 @@ price level will hold.**
 - minSdk 26, targetSdk 34, compileSdk 34
 - Watchlist (only these eight): AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA, SPY
 
+## Download
+
+- Debug APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-debug.apk
+- Complete project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-Project.zip
+- Release page: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/v1.6.2-debug
+- APK SHA-256: `53305b85ff853265e13a7c937a6fceb2bd1ceb6b5943e1c68ca8380dd678890b`
+
 ## v1.6.2 changes
 
 This release tightens the home screen and the detail screen without changing the

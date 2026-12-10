@@ -66,6 +66,13 @@ AAPL 341.43  MSFT 441.60  NVDA 125.57  AMZN 249.89
 META 649.34  GOOGL 271.98 TSLA 347.87  SPY 703.50
 ```
 
+## Release
+
+- Prerelease: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/v1.6.2-debug
+- APK asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-debug.apk
+- Project ZIP asset: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-Project.zip
+- The release APK was downloaded and its SHA-256 matched the local build.
+
 ## APK inspection
 
 ```text

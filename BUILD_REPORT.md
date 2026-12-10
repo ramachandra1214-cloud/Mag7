@@ -99,6 +99,14 @@ are covered by unit tests.
 - **No physical phone was attached, so physical-device installation and
   notification delivery were not tested.**
 
+## Release
+
+- Prerelease: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/v1.6.2-debug
+- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-debug.apk
+- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-Project.zip
+- The downloaded APK was re-checked: SHA-256 matched and package metadata was
+  `com.mag7pulse.tracker`, versionCode `9`, versionName `1.6.2`.
+
 ## Deliverables
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
