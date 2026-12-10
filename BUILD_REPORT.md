@@ -1,14 +1,13 @@
-# Mag 7 Pulse — Build Report
+# Mag 7 Pulse 1.2 — Build Report
 
-Date: 2026-12-09
-Project: Mag 7 Pulse
+Date: 2026-12-10
 Repository: https://github.com/ramachandra1214-cloud/Mag7
 Branch: `mag7-pulse`
 Package: `com.mag7pulse.tracker`
 
 ## Result
 
-**The Android debug APK builds successfully and the unit test suite passes.**
+**The debug APK builds successfully and the default unit test suite passes.**
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
@@ -17,42 +16,45 @@ app/build/outputs/apk/debug/app-debug.apk
 | Property | Value |
 |---|---|
 | Package name | `com.mag7pulse.tracker` |
-| Version | **1.1** (versionCode 2) |
+| Version | **1.2** (versionCode **3**) |
 | minSdk | 26 |
 | targetSdk | 34 |
 | compileSdk | 34 |
-| APK size | 9,101,072 bytes (8.68 MiB) |
-| SHA-256 | `0dcc9126a6e92fb536b6de08e99fa2b0e96cba8d5f460f860d01cca62b8dbfba` |
+| APK size | 8,631,166 bytes |
+| SHA-256 | `c3dda8dbaa7ba21d86333af01bbaeb0d965f00ab606b31760cdbcec81cf2ac78` |
 | Signature | APK Signature Scheme v2, Android Debug key |
 | Launch activity | `com.mag7pulse.tracker.MainActivity` |
 | App label | Mag 7 Pulse |
-| Embedded API keys | None found |
 
-`aapt dump badging` confirms:
+`aapt dump badging` confirmed:
 
 ```text
-package: name='com.mag7pulse.tracker' versionCode='2' versionName='1.1'
+package: name='com.mag7pulse.tracker' versionCode='3' versionName='1.2'
 sdkVersion:'26'
 targetSdkVersion:'34'
-application-label:'Mag 7 Pulse'
-launchable-activity: name='com.mag7pulse.tracker.MainActivity'
 ```
 
-`apksigner verify` confirms a valid v2 signature with the standard Android
-Debug certificate. A string search of the APK and the tracked source found no
-Alpaca key, secret, `APCA` key or private key material.
+`apksigner verify` confirmed:
+
+```text
+Verified using v2 scheme (APK Signature Scheme v2): true
+Number of signers: 1
+```
+
+No API key, token or credential is embedded. Alpaca and the optional API-key
+setup were removed in 1.2.
 
 ## Build environment
 
-- OS: Debian GNU/Linux 13
-- JDK: OpenJDK 21.0.13.1
-- Gradle: 8.7 (wrapper)
-- Android Gradle Plugin: 8.5.2
-- Kotlin: 1.9.24
-- Compose compiler: 1.5.14
-- Android SDK platform: 34
-- Android build-tools: 34.0.0
-- No NDK/native code is used by this project.
+- Debian GNU/Linux 13
+- OpenJDK 21.0.13.1
+- Gradle 8.7 wrapper
+- Android Gradle Plugin 8.5.2
+- Kotlin 1.9.24
+- Compose compiler 1.5.14
+- Android SDK platform 34
+- Android build-tools 34.0.0
+- No NDK/native code in this project
 
 ## Commands
 
@@ -70,104 +72,122 @@ Final result:
 
 ```text
 BUILD SUCCESSFUL
-41 actionable tasks: 4 executed, 37 up-to-date
 ```
 
 ## Test result
 
-- **76 tests, 0 failures, 0 errors, 0 skipped** in the run that included the
-  opt-in live Yahoo/Stooq test.
-- Without `MAG7_LIVE_TEST=1`, the suite runs 75 offline tests and skips the one
-  live-network test.
-- Test classes: `AlpacaStreamClientTest`, `MarketDataMergerTest`,
-  `RefreshControllerTest`, `RepositoryParseTest`, `SessionClockTest`,
-  `SignalTest`, `NotifierTest`, `UiFormatTest`, `LiveProviderIntegrationTest`.
-- Full evidence is in `TEST_RESULTS.md`.
+Default offline suite:
 
-## What was fixed or implemented in 1.1
+```text
+95 tests, 0 failures, 0 errors, 2 skipped
+```
 
-### Alpaca Basic free IEX WebSocket
+The two skipped tests are opt-in network tests:
+`LiveProviderIntegrationTest` and `BacktestIntegrationTest`.
 
-- Added OkHttp WebSocket client with auth, subscription, trade/quote/bar
-  parsing, bounded reconnect/backoff and auth-failure state.
-- Subscribes only the eight app tickers.
-- Uses `v2/iex` for pre/regular/after and `v1beta1/overnight` overnight.
-- Maintains one connection and switches feed by session.
-- Handles socket closing, failure and duplicate disconnect callbacks.
-- Verified with `MockWebServer`; no live Alpaca account or keys were used.
+Additional runs:
 
-### Signal separation
+- `MAG7_LIVE_TEST=1` live provider test: **passed** with real Yahoo data for
+  all eight tickers.
+- `MAG7_BACKTEST=1` real-data backtest: **passed** and produced the results in
+  `BACKTEST.md`.
+- No physical Android device or emulator was attached.
 
-- The signal now uses the **Yahoo consolidated regular-session price only**.
-- IEX streaming prices are display-only and cannot replace the signal price.
-- Missing or stale Yahoo signal data or previous-day levels produces:
-  `WAIT — SIGNAL DATA UNAVAILABLE`.
-- Extended-hours prices never enter the signal calculation.
-- Previous-day support/resistance still comes from completed daily bars.
+Full evidence: `TEST_RESULTS.md`.
 
-### Sessions and labels
+## What changed in 1.2
 
-- Added `SessionClock` with pre-market, regular, after-hours, overnight and
-  closed periods in `America/New_York`.
-- Added weekend and daylight-saving tests.
-- Every IEX display price carries `IEX ONLY • NOT CONSOLIDATED`.
-- Added labels for real-time, delayed, indicative, stale, unavailable and
-  mock quality.
-- Missing pre/post/overnight values show `NOT AVAILABLE`; no substitution.
-- Free Alpaca overnight quotes are labelled `INDICATIVE`; overnight trades are
-  labelled `15-MIN DELAYED`.
+### Muse-style UI
 
-### No fabricated data
+- Replaced the cluttered v1.1 screen with a minimal dark layout:
+  Ticker, Price, Signal, Sup/Res.
+- No source, API status, warnings or technical messages on the main screen.
+- Extended-hours values appear only as one small line under the price, only
+  when the provider returned a valid timestamped value.
+- Unavailable sessions are hidden; no `NOT AVAILABLE` text on the main screen.
+- Bottom bar contains only the refresh icon and `Updated h:mm AM/PM`.
+- Manual refresh uses a spinner, refreshes all eight tickers and ignores
+  overlapping taps.
+- Automatic foreground refresh remains every 30 seconds.
+- Detail screen shows ticker, large regular price, signal, support/resistance,
+  available extended prices, last successful update and analysis.
+- Diagnostics screen is reachable from the small gear action.
 
-- Removed automatic MOCK DATA from the production `fetchAll()` path.
-- Removed estimated support/resistance.
-- Missing providers now produce `NO DATA` / `NOT AVAILABLE` and a WAIT signal.
-- The mock generator remains only as an internal test helper.
+### Alpaca removal
 
-### Refresh and background behavior
+- Deleted `AlpacaStreamClient`, `AlpacaCredentials`, `MarketDataMerger` and
+  their tests.
+- Removed OkHttp and MockWebServer dependencies.
+- Removed API-key UI and credential storage.
+- Yahoo and Stooq only.
+- No live Alpaca connection or account exists.
 
-- Added a bottom Refresh button with spinner, last-success time, errors and
-  warnings.
-- Added a shared refresh mutex so manual and automatic refreshes cannot overlap.
-- Kept 30-second automatic REST fallback.
-- Kept WebSocket updates while the app is open.
-- WorkManager remains a 15-minute REST-only background check; no background
-  real-time claim is made.
+### Extended-hours data
 
-### Credentials
+- Yahoo chart data is fetched independently of the Stooq regular quote.
+- `includePrePost=true` provides pre-market and after-hours bars.
+- Overnight is accepted only from a real 1-minute bar timestamped 20:00–04:00
+  America/New_York and no older than 18 hours.
+- Yahoo `hasPrePostMarketData=false` hides extended values.
+- Stooq regular + Yahoo extended is covered by a unit test.
+- Extended prices never affect the signal.
 
-- Added optional runtime Alpaca key entry.
-- Keys are stored with Android Keystore-backed AES-GCM encryption.
-- `android:allowBackup="false"` is set.
-- No key is in source, BuildConfig, resources, logs, the APK or Git.
-- Without keys the app works with Yahoo/Stooq fallbacks.
+### Diagnostics and structured logging
 
-### Notifications
+- Per-ticker Pending/Fetching/Success/Failed.
+- Last regular and extended success times.
+- Provider used for regular and extended data.
+- Provider timestamps.
+- Fetch duration.
+- Overall refresh start, finish, duration, success/failure counts and last
+  successful full refresh.
+- Current refreshing and automatic-refresh active flags.
+- Sanitized error categories/messages and bounded structured logs.
+- No credentials or request headers are logged.
 
-- Notifications remain regular-session only and best-effort.
-- Stale, mock, unavailable and extended-hours data cannot trigger alerts.
-- Duplicate prevention remains one notification ID per ticker and transition
-  into CALL/PUT.
+### Multi-factor signal engine
+
+- New `analysis/` package with separate validator, indicator calculator, trend,
+  momentum, volume, volatility, support/resistance, regime, scoring, decision
+  and explanation components.
+- Daily, 1-hour, 15-minute and 5-minute completed candles.
+- EMA 9/20/50/200, ADX/+DI/-DI, RSI 14, MACD, ROC, ATR, Bollinger, relative
+  volume, VWAP, swing points and ATR-distance levels.
+- Configurable weights and thresholds in `AnalysisConfig`/`FactorWeights`.
+- CALL/PUT require price beyond the previous completed day's High/Low plus
+  trend, momentum, volume and data-quality confirmation.
+- Sideways, high volatility, conflicts, missing volume, stale/invalid data and
+  low confidence produce WAIT.
+- Confidence is explicitly documented as a heuristic score, not a probability.
+- Previous-day High/Low remain visible as support/resistance.
+
+### Backtesting
+
+- Chronological `BacktestEngine`.
+- No future candles in the signal path; a future-candle mutation test verifies
+  earlier trades are unchanged.
+- Commission 5 bps + slippage 2 bps.
+- Metrics: accuracy, CALL/PUT precision and recall, false-signal rate,
+  frequency, return, drawdown, Sharpe and average trade.
+- Compared with the simple previous-day High/Low baseline.
+- Real-data results are in `BACKTEST.md`; they do not establish accuracy or
+  superiority. The enhanced out-of-sample sample was too small.
 
 ## Live provider evidence
 
-The opt-in live test passed all eight tickers with real Yahoo Finance data on
-2026-12-09. Yahoo regular, pre-market and after-hours values were returned.
-Stooq was unavailable from the build network and was correctly reported as a
-warning while Yahoo supplied the fallback.
+`MAG7_LIVE_TEST=1` passed all eight tickers with real Yahoo data on
+2026-12-10. Yahoo regular, pre-market and after-hours values were returned.
+Overnight was null at the test time because no valid 20:00–04:00 ET bar was
+available. Stooq was unavailable from the build network and was correctly
+reported as a warning.
 
-No live Alpaca connection was made. Alpaca WebSocket behavior is verified with
-`MockWebServer`; live Alpaca behavior cannot be claimed without an eligible
-account and credentials.
+The live run happened outside regular market hours. Intraday 5m/15m candles
+were stale, so the intraday factor was marked unavailable and the engine
+returned WAIT. This is the intended safe behavior, not a fabricated signal.
 
 ## APK installation verification
 
-The APK was inspected with `aapt` and `apksigner`:
-
-- Package: `com.mag7pulse.tracker`
-- Version: 1.1 (2)
-- Signature: valid APK Signature Scheme v2, Android Debug key
-- Launch activity: `com.mag7pulse.tracker.MainActivity`
+The APK was inspected with `aapt`, `apksigner` and `unzip`.
 
 No physical Android phone or emulator was attached to this environment.
 **Installation on hardware was not tested.** The command for a connected
@@ -179,19 +199,23 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Release handling
 
-- The original v1.0 release and its assets were preserved.
-- The v1.1 prerelease is created only after the tests and APK build passed.
-- Assets: debug APK, complete project ZIP, `BUILD_REPORT.md`, `TEST_RESULTS.md`.
-- The original `BUILD_REPORT.pdf` and `Mag7Pulse-Android-Complete.zip` are
-  retained in the repository.
+- v1.0 and v1.1 releases and their assets are preserved.
+- v1.2 is a separate prerelease: `mag7-pulse-v1.2-debug`.
+- Assets: debug APK, complete project ZIP, `BUILD_REPORT.md`, `TEST_RESULTS.md`,
+  `SIGNAL_ENGINE.md`, `BACKTEST.md`.
+- The original `Mag7Pulse-Android-Complete.zip` and `BUILD_REPORT.pdf` remain
+  in the repository.
 
-## Known $0 limitations
+## Known limitations
 
-- IEX is a single venue (~2.5% of US volume), not full-market consolidated.
-- Free Alpaca REST is 15-minute delayed; only the IEX WebSocket is real-time.
-- Free Alpaca overnight data is indicative/15-minute delayed.
-- Yahoo/Stooq are unofficial/delayed and may be blocked or rate-limited.
-- Extended-hours coverage is best-effort; `NOT AVAILABLE` is a valid result.
-- Background real-time streaming and guaranteed timely notifications are not
-  possible with the free configuration.
-- No paid subscription, paid hosting or backend was used.
+- Yahoo and Stooq are free, unofficial, delayed sources with no SLA.
+- Stooq live was blocked from the build network.
+- Intraday factors are unavailable outside market hours when the last
+  intraday candle is stale; the engine returns WAIT.
+- Overnight data is hidden unless Yahoo returns a real bar in the 20:00–04:00
+  ET window.
+- The enhanced engine's real-data out-of-sample sample was too small to claim
+  accuracy or improvement over the baseline.
+- No paid service, subscription, hosting or backend is used.
+- This is a personal, non-commercial build; provider terms may require a
+  commercial/display licence if redistributed.

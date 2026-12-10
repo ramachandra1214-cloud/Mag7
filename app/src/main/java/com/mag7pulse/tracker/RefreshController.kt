@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 data class FetchResult(
     val quotes: List<Quote>,
     val warnings: List<String> = emptyList(),
+    val failures: Map<String, String> = emptyMap(),
 )
 
 data class RefreshState(
@@ -22,6 +23,7 @@ data class RefreshState(
     val lastSuccessMillis: Long = 0L,
     val lastError: String? = null,
     val warnings: List<String> = emptyList(),
+    val lastCycleComplete: Boolean = false,
 )
 
 /**
@@ -34,6 +36,7 @@ class RefreshController(
     private val onSuccess: (FetchResult, Long) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val intervalMs: Long = 30_000L,
+    private val diagnostics: DiagnosticsTracker? = null,
 ) {
     private val gate = Mutex()
     private val _state = MutableStateFlow(RefreshState())
@@ -46,6 +49,7 @@ class RefreshController(
 
     fun startAutoRefresh() {
         if (autoJob?.isActive == true) return
+        diagnostics?.setAutoRefreshActive(true)
         autoJob = scope.launch {
             while (isActive) {
                 refreshOnce()
@@ -57,30 +61,41 @@ class RefreshController(
     fun stop() {
         autoJob?.cancel()
         autoJob = null
+        diagnostics?.setAutoRefreshActive(false)
     }
 
     private suspend fun refreshOnce() {
         if (!gate.tryLock()) return
+        val started = clock()
+        diagnostics?.beginRefresh(started)
         _state.update { it.copy(isRefreshing = true, lastError = null) }
         try {
             val result = fetch()
             val now = clock()
             onSuccess(result, now)
+            val complete = result.failures.isEmpty()
             _state.update {
                 it.copy(
                     isRefreshing = false,
-                    lastSuccessMillis = now,
-                    lastError = null,
+                    lastSuccessMillis = if (complete) now else it.lastSuccessMillis,
+                    lastError = if (complete) null else "${result.failures.size} ticker(s) failed",
                     warnings = result.warnings,
+                    lastCycleComplete = complete,
                 )
             }
+            diagnostics?.finishRefresh(now, if (complete) null else "${result.failures.size} ticker(s) failed")
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
+            val now = clock()
+            val message = t.message?.takeIf { m -> m.isNotBlank() } ?: "Refresh failed"
+            diagnostics?.markAllFailed("REFRESH", message, now)
+            diagnostics?.finishRefresh(now, message)
             _state.update {
                 it.copy(
                     isRefreshing = false,
-                    lastError = t.message?.takeIf { m -> m.isNotBlank() } ?: "Refresh failed",
+                    lastError = message,
+                    lastCycleComplete = false,
                 )
             }
         } finally {

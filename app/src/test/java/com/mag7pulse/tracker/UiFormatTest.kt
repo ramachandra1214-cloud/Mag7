@@ -1,70 +1,69 @@
 package com.mag7pulse.tracker
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiFormatTest {
-    @Test
-    fun priceFormattingUsesTwoDecimalsAndThousandsSeparator() {
+    @Test fun priceFormattingUsesTwoDecimalsAndThousandsSeparator() {
         assertEquals("1,234.50", f2(1234.5))
         assertEquals("0.00", f2(0.0))
     }
 
-    @Test
-    fun percentFormattingAlwaysShowsSign() {
+    @Test fun percentFormattingAlwaysShowsSign() {
         assertEquals("+1.23%", pct(1.234))
         assertEquals("-2.00%", pct(-2.0))
         assertEquals("+0.00%", pct(0.0))
     }
 
-    @Test
-    fun signalColorsAreDistinct() {
+    @Test fun signalColorsAreDistinct() {
         assertEquals(Green, sigColor(Signal.CALL))
         assertEquals(Red, sigColor(Signal.PUT))
         assertEquals(Yellow, sigColor(Signal.WAIT))
     }
 
-    @Test
-    fun sessionLabelsAreExplicit() {
-        assertEquals("PRE-MARKET", TradingSession.PRE_MARKET.name.replace('_', '-'))
-        assertEquals("AFTER-HOURS", TradingSession.AFTER_HOURS.name.replace('_', '-'))
-        assertEquals("OVERNIGHT", TradingSession.OVERNIGHT.name)
-    }
-
-    @Test
-    fun qualityLabelsDistinguishRealtimeDelayedIndicativeAndStale() {
-        val base = PriceSnapshot(
-            TradingSession.REGULAR, 100.0, null, 1L,
-            Sources.IEX, DataQuality.REALTIME,
-        )
-        assertEquals("REAL-TIME", base.qualityLabel)
-        assertEquals("DELAYED", base.copy(quality = DataQuality.DELAYED).qualityLabel)
-        assertEquals("INDICATIVE", base.copy(quality = DataQuality.INDICATIVE).qualityLabel)
+    @Test fun qualityLabelsAreHonest() {
+        val base = PriceSnapshot(TradingSession.REGULAR, 100.0, null, 1L, Sources.YAHOO, DataQuality.DELAYED)
+        assertEquals("DELAYED", base.qualityLabel)
         assertEquals("STALE", base.copy(quality = DataQuality.STALE).qualityLabel)
         assertEquals("NOT AVAILABLE", base.copy(quality = DataQuality.UNAVAILABLE).qualityLabel)
     }
 
-    @Test
-    fun unavailableSnapshotHasNoPrice() {
+    @Test fun unavailableSnapshotHasNoPrice() {
         val p = PriceSnapshot.unavailable(TradingSession.OVERNIGHT)
-        assertEquals(false, p.available)
+        assertFalse(p.available)
         assertEquals(null, p.price)
         assertEquals("NOT AVAILABLE", p.qualityLabel)
     }
 
-    @Test
-    fun connectionLabelsExplainFallback() {
-        assertTrue(connectionText(AlpacaConnectionState.NO_CREDENTIALS).contains("FALLBACK"))
-        assertTrue(connectionText(AlpacaConnectionState.SUBSCRIBED).contains("IEX ONLY"))
-        assertTrue(connectionText(AlpacaConnectionState.SUBSCRIBED).contains("NOT CONSOLIDATED"))
-        assertTrue(connectionText(AlpacaConnectionState.AUTH_FAILED).contains("FALLBACK"))
+    @Test fun staleQuoteWithoutAnalysisIsWaitAndUnavailable() {
+        val q = Quote("AAPL", "Apple", 150.0, 149.0, 151.0, 148.0, 145.0, 140.0, 149.0, null, Sources.YAHOO)
+            .copy(signalQuality = DataQuality.STALE)
+        assertEquals(Signal.WAIT, q.signal)
+        assertFalse(q.signalAvailable)
     }
 
-    @Test
-    fun iexSourceIsGreenAndYahooIsGrey() {
-        assertEquals(Green, sourceColor(Sources.IEX))
-        assertEquals(Grey, sourceColor(Sources.YAHOO))
-        assertEquals(Cyan, sourceColor(Sources.OVERNIGHT))
+    @Test fun mainScreenOnlyUsesRealExtendedPrices() {
+        val q = Quote(
+            "AAPL", "Apple", 150.0, 149.0, 151.0, 148.0, 145.0, 140.0, 149.0, null, Sources.YAHOO,
+            preMarket = PriceSnapshot(TradingSession.PRE_MARKET, 151.0, 0.5, 1L, Sources.YAHOO_PRE, DataQuality.DELAYED),
+            afterHours = PriceSnapshot(TradingSession.AFTER_HOURS, 152.0, 1.0, null, Sources.YAHOO_POST, DataQuality.DELAYED),
+            overnight = PriceSnapshot.unavailable(TradingSession.OVERNIGHT),
+        )
+        val line = extendedLine(q)!!
+        assertTrue(line.contains("Pre $151.00"))
+        assertFalse(line.contains("After"))
+        assertFalse(line.contains("Overnight"))
+        assertFalse(line.contains("NOT AVAILABLE"))
+    }
+
+    @Test fun eightTickersAreExact() {
+        assertEquals(8, TICKERS.size)
+        assertEquals(
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
+            TICKERS.map { it.symbol },
+        )
+        assertEquals(TICKERS.size, TICKERS.map { it.symbol }.distinct().size)
     }
 }

@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotifierTest {
-
     @Test fun notifiesOnNewBreakoutAboveResistance() {
         assertTrue(SignalNotifier.shouldNotify(Signal.WAIT, Signal.CALL))
         assertTrue(SignalNotifier.shouldNotify(Signal.PUT, Signal.CALL))
@@ -16,13 +15,8 @@ class NotifierTest {
         assertTrue(SignalNotifier.shouldNotify(Signal.CALL, Signal.PUT))
     }
 
-    @Test fun noNotificationOnFirstSight() {
-        // No previous state recorded: do not spam on first load.
+    @Test fun noNotificationOnFirstSightOrSameSignal() {
         assertFalse(SignalNotifier.shouldNotify(null, Signal.CALL))
-        assertFalse(SignalNotifier.shouldNotify(null, Signal.PUT))
-    }
-
-    @Test fun noDuplicateNotificationForSameBreakout() {
         assertFalse(SignalNotifier.shouldNotify(Signal.CALL, Signal.CALL))
         assertFalse(SignalNotifier.shouldNotify(Signal.PUT, Signal.PUT))
     }

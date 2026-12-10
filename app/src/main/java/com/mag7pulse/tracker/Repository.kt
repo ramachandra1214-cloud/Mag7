@@ -1,65 +1,41 @@
 package com.mag7pulse.tracker
 
+import com.mag7pulse.tracker.analysis.AnalysisInput
+import com.mag7pulse.tracker.analysis.CandleSeries
+import com.mag7pulse.tracker.analysis.MarketAnalysisEngine
+import com.mag7pulse.tracker.analysis.MarketDataValidator
+import com.mag7pulse.tracker.analysis.Timeframe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.random.Random
 
 /**
- * Yahoo is the consolidated regular-session signal source. Stooq is a
- * regular-session display/history fallback only. Alpaca IEX is merged into the
- * display separately by MarketDataMerger and is never used for the signal.
- *
- * There is no automatic mock or estimated-level fallback in the production
- * path. Missing data is rendered as NOT AVAILABLE.
+ * Yahoo is the primary regular/extended source. Stooq is a regular-session
+ * fallback and a daily-level fallback. There is no mock or estimated price in
+ * the production path.
  */
 object Repository {
     const val SOURCE_YAHOO = Sources.YAHOO
     const val SOURCE_STOOQ = Sources.STOOQ
     const val SOURCE_NONE = Sources.NONE
-    const val SOURCE_MOCK = Sources.MOCK
     const val SOURCE_YAHOO_PRE = Sources.YAHOO_PRE
     const val SOURCE_YAHOO_POST = Sources.YAHOO_POST
+    const val SOURCE_YAHOO_OVERNIGHT = Sources.YAHOO_OVERNIGHT
 
     private val NEW_YORK: ZoneId = SessionClock.NEW_YORK
     private val levelsCache = ConcurrentHashMap<String, Pair<Long, Levels>>()
-    private val history = mutableMapOf<String, MutableList<Pair<Long, Double>>>()
-    private val mockPrices = ConcurrentHashMap<String, Double>()
-
-    private const val SIGNAL_MAX_AGE_REGULAR_MS = 20 * 60_000L
-    private const val SIGNAL_MAX_AGE_OTHER_MS = 96 * 3600_000L
-
-    fun historyOf(symbol: String): List<Pair<Long, Double>> =
-        synchronized(history) { history[symbol]?.toList() ?: emptyList() }
-
-    private fun http(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000
-        c.readTimeout = 8000
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Mag7Pulse")
-        try {
-            if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            c.disconnect()
-        }
-    }
 
     internal fun isValidLive(l: Live): Boolean =
         l.price.isFinite() && l.open.isFinite() && l.high.isFinite() && l.low.isFinite() &&
             l.price > 0.0 && l.open > 0.0 && l.high > 0.0 && l.low > 0.0 &&
             l.high >= l.low && l.high >= l.price && l.low <= l.price
 
-    // ---------- Source: Stooq (regular session only) ----------
-    /** Columns: Symbol,Date,Time,Open,High,Low,Close,Volume */
+    // ---------- Stooq (regular session only) ----------
     internal fun parseStooqCsv(csv: String): Map<String, Live> {
         val out = mutableMapOf<String, Live>()
         for (line in csv.lines().drop(1)) {
@@ -79,42 +55,38 @@ object Repository {
         return out
     }
 
-    private data class DailyBar(val date: LocalDate, val levels: Levels)
-
-    /** Columns: Date,Open,High,Low,Close,Volume. Picks the last completed day before [today]. */
     internal fun parseStooqDaily(csv: String, today: LocalDate = LocalDate.now(NEW_YORK)): Levels? =
         csv.lines().drop(1)
             .filter { it.isNotBlank() }
             .mapNotNull { line ->
                 val p = line.split(",")
                 if (p.size < 5) return@mapNotNull null
-                val date = runCatching { LocalDate.parse(p[0].trim()) }.getOrNull()
-                    ?: return@mapNotNull null
+                val date = runCatching { LocalDate.parse(p[0].trim()) }.getOrNull() ?: return@mapNotNull null
                 if (!date.isBefore(today)) return@mapNotNull null
                 val high = p[2].trim().toDoubleOrNull()
                 val low = p[3].trim().toDoubleOrNull()
                 val close = p[4].trim().toDoubleOrNull()
                 if (high == null || low == null || close == null) return@mapNotNull null
                 if (low <= 0.0 || high <= 0.0 || close <= 0.0 || low >= high) return@mapNotNull null
-                DailyBar(date, Levels(low, high, close, date))
+                date to Levels(low, high, close, date)
             }
-            .maxByOrNull { it.date }
-            ?.levels
+            .maxByOrNull { it.first }
+            ?.second
 
     private fun stooqLive(): Map<String, Live> {
         val syms = TICKERS.joinToString(",") { it.symbol.lowercase() + ".us" }
-        val csv = http("https://stooq.com/q/l/?s=$syms&f=sd2t2ohlcv&h&e=csv")
+        val csv = httpText("https://stooq.com/q/l/?s=$syms&f=sd2t2ohlcv&h&e=csv")
         val out = parseStooqCsv(csv)
         if (out.isEmpty()) error("Stooq returned no valid data")
         return out
     }
 
     private fun stooqLevels(sym: String): Levels {
-        val csv = http("https://stooq.com/q/d/l/?s=${sym.lowercase()}.us&i=d")
+        val csv = httpText("https://stooq.com/q/d/l/?s=${sym.lowercase()}.us&i=d")
         return parseStooqDaily(csv) ?: error("Stooq daily has no completed levels for $sym")
     }
 
-    // ---------- Source: Yahoo chart (consolidated regular + pre/post) ----------
+    // ---------- Yahoo compatibility helpers and levels ----------
     internal data class YahooQuote(
         val live: Live,
         val prevClose: Double?,
@@ -122,330 +94,207 @@ object Repository {
         val marketTimeMillis: Long,
         val preMarket: PriceSnapshot? = null,
         val afterHours: PriceSnapshot? = null,
+        val overnight: PriceSnapshot? = null,
     )
 
-    private fun chartResult(json: String): JSONObject? = runCatching {
-        JSONObject(json).optJSONObject("chart")
-            ?.optJSONArray("result")
-            ?.optJSONObject(0)
-    }.getOrNull()
-
-    internal fun parseYahooLive(json: String): YahooQuote? {
-        val r = chartResult(json) ?: return null
-        val meta = r.optJSONObject("meta") ?: return null
-        val price = meta.optDouble("regularMarketPrice", Double.NaN)
-        if (!price.isFinite() || price <= 0.0) return null
-
-        val q = r.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
-        val opens = q?.optJSONArray("open")
-        val ts = r.optJSONArray("timestamp")
-        val closes = q?.optJSONArray("close")
-
-        val hasPrePost = meta.optBoolean("hasPrePostMarketData", true)
-        val period = meta.optJSONObject("currentTradingPeriod")
-        val preStart = period?.optJSONObject("pre")?.optLong("start", 0L) ?: 0L
-        val regularStart = period?.optJSONObject("regular")?.optLong("start", 0L) ?: 0L
-        val regularEnd = period?.optJSONObject("regular")?.optLong("end", 0L) ?: 0L
-        val postStart = period?.optJSONObject("post")?.optLong("start", 0L) ?: 0L
-        val postEnd = period?.optJSONObject("post")?.optLong("end", 0L) ?: 0L
-
-        var open = meta.optDouble("regularMarketOpen", Double.NaN)
-            .takeIf { it.isFinite() && it > 0.0 }
-        if (open == null && opens != null && ts != null && regularStart > 0) {
-            for (i in 0 until opens.length()) {
-                if (opens.isNull(i)) continue
-                val t = ts.optLong(i, 0L)
-                val v = opens.optDouble(i, Double.NaN)
-                if (t >= regularStart && v.isFinite() && v > 0.0) {
-                    open = v
-                    break
-                }
-            }
-        }
-        if (open == null && opens != null) {
-            for (i in 0 until opens.length()) {
-                if (opens.isNull(i)) continue
-                val v = opens.optDouble(i, Double.NaN)
-                if (v.isFinite() && v > 0.0) {
-                    open = v
-                    break
-                }
-            }
-        }
-
-        val live = Live(
-            price,
-            open ?: price,
-            meta.optDouble("regularMarketDayHigh", price),
-            meta.optDouble("regularMarketDayLow", price),
-        )
-        if (!isValidLive(live)) return null
-
-        var change1h: Double? = null
-        if (ts != null && closes != null && ts.length() > 0) {
-            val last = ts.optLong(ts.length() - 1, 0L)
-            for (i in ts.length() - 1 downTo 0) {
-                val t = ts.optLong(i, 0L)
-                if (t in 1..(last - 3600) && !closes.isNull(i)) {
-                    val base = closes.optDouble(i, Double.NaN)
-                    if (base.isFinite() && base > 0.0) change1h = (price - base) / base * 100.0
-                    break
-                }
-            }
-        }
-
-        val prevClose = meta.optDouble("chartPreviousClose", Double.NaN)
-            .takeIf { it.isFinite() && it > 0.0 }
-
-        var lastPre: Pair<Long, Double>? = null
-        var lastPost: Pair<Long, Double>? = null
-        if (hasPrePost && ts != null && closes != null && preStart > 0 && regularStart > 0) {
-            for (i in 0 until ts.length()) {
-                if (closes.isNull(i)) continue
-                val t = ts.optLong(i, 0L)
-                val c = closes.optDouble(i, Double.NaN)
-                if (t <= 0L || !c.isFinite() || c <= 0.0) continue
-                if (t >= preStart && t < regularStart) lastPre = t to c
-                if (postStart > 0 && postEnd > 0 && t >= regularEnd && t < postEnd) lastPost = t to c
-            }
-        }
-        val pre = lastPre?.let { (t, c) ->
-            val pct = prevClose?.takeIf { it > 0.0 }?.let { (c - it) / it * 100.0 }
-            PriceSnapshot(
-                TradingSession.PRE_MARKET, c, pct, t * 1000L,
-                SOURCE_YAHOO_PRE, DataQuality.DELAYED, "Yahoo chart pre-market bar",
-            )
-        }
-        val post = lastPost?.let { (t, c) ->
-            val pct = (c - price) / price * 100.0
-            PriceSnapshot(
-                TradingSession.AFTER_HOURS, c, pct, t * 1000L,
-                SOURCE_YAHOO_POST, DataQuality.DELAYED, "Yahoo chart after-hours bar",
-            )
-        }
-
+    internal fun parseYahooLive(json: String, now: Long = System.currentTimeMillis()): YahooQuote? {
+        val chart = YahooChartParser.parseChart(json, now) ?: return null
+        val live = chart.live ?: return null
         return YahooQuote(
-            live,
-            prevClose,
-            change1h,
-            meta.optLong("regularMarketTime", 0L) * 1000L,
-            pre,
-            post,
+            live, chart.prevClose, chart.change1h, chart.marketTimeMillis,
+            chart.preMarket, chart.afterHours, chart.overnight,
         )
     }
 
-    /** Picks the last completed daily bar before [today] in the exchange timezone. */
     internal fun parseYahooDaily(json: String, today: LocalDate? = null): Levels? {
-        val r = chartResult(json) ?: return null
-        val meta = r.optJSONObject("meta")
-        val zone = meta?.optString("exchangeTimezoneName")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-            ?: NEW_YORK
+        val series = YahooChartParser.parseCandles(json, Timeframe.DAILY) ?: return null
+        val zone = NEW_YORK
         val effectiveToday = today ?: LocalDate.now(zone)
-
-        val ts = r.optJSONArray("timestamp") ?: return null
-        val q = r.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0) ?: return null
-        val high = q.optJSONArray("high") ?: return null
-        val low = q.optJSONArray("low") ?: return null
-        val close = q.optJSONArray("close") ?: return null
-
-        var bestDate: LocalDate? = null
-        var best: Levels? = null
-        for (i in 0 until ts.length()) {
-            if (high.isNull(i) || low.isNull(i) || close.isNull(i)) continue
-            val timestamp = ts.optLong(i, 0L)
-            if (timestamp <= 0L) continue
-            val date = Instant.ofEpochSecond(timestamp).atZone(zone).toLocalDate()
-            if (!date.isBefore(effectiveToday)) continue
-            val h = high.optDouble(i, Double.NaN)
-            val l = low.optDouble(i, Double.NaN)
-            val c = close.optDouble(i, Double.NaN)
-            if (!h.isFinite() || !l.isFinite() || !c.isFinite()) continue
-            if (l <= 0.0 || h <= 0.0 || c <= 0.0 || l >= h) continue
-            if (bestDate == null || date.isAfter(bestDate)) {
-                bestDate = date
-                best = Levels(l, h, c, date)
+        return series.candles
+            .filter { c ->
+                val d = Instant.ofEpochMilli(c.startMillis).atZone(zone).toLocalDate()
+                d.isBefore(effectiveToday)
             }
-        }
-        return best
+            .lastOrNull()
+            ?.let { Levels(it.low, it.high, it.close, Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalDate()) }
     }
 
-    private fun yahooLive(sym: String): YahooQuote =
-        parseYahooLive(
-            http(
-                "https://query1.finance.yahoo.com/v8/finance/chart/$sym" +
-                    "?interval=1m&range=1d&includePrePost=true",
-            ),
-        ) ?: error("Yahoo returned invalid quote for $sym")
-
-    private fun yahooLevels(sym: String): Levels =
-        parseYahooDaily(http("https://query1.finance.yahoo.com/v8/finance/chart/$sym?interval=1d&range=5d"))
-            ?: error("Yahoo daily has no completed levels for $sym")
-
-    private fun getLevels(sym: String): Levels? {
-        val now = System.currentTimeMillis()
-        levelsCache[sym]?.let { if (now - it.first < 30 * 60_000) return it.second }
-        val lv = runCatching { yahooLevels(sym) }.getOrNull()
-            ?: runCatching { stooqLevels(sym) }.getOrNull()
-        if (lv != null) levelsCache[sym] = now to lv
-        return lv
+    internal fun levelsFromSeries(series: CandleSeries?, now: Long): Levels? {
+        val report = MarketDataValidator.validate(series, now)
+        val last = report.completed.lastOrNull() ?: return null
+        if (last.low <= 0.0 || last.high <= 0.0 || last.close <= 0.0 || last.low >= last.high) return null
+        val date = Instant.ofEpochMilli(last.startMillis).atZone(NEW_YORK).toLocalDate()
+        return Levels(last.low, last.high, last.close, date)
     }
 
-    // ---------- Signal freshness ----------
-    internal fun isSignalFresh(
-        marketTimeMillis: Long,
-        now: Long,
-        session: TradingSession,
-    ): Boolean {
-        if (marketTimeMillis <= 0L) return false
-        val age = now - marketTimeMillis
-        if (age < -5 * 60_000L) return false
-        val maxAge = if (session == TradingSession.REGULAR) {
-            SIGNAL_MAX_AGE_REGULAR_MS
-        } else {
-            SIGNAL_MAX_AGE_OTHER_MS
-        }
-        return age <= maxAge
-    }
-
-    internal fun isLevelsFresh(levels: Levels, now: Long): Boolean {
-        val date = levels.date ?: return true
-        val today = Instant.ofEpochMilli(now).atZone(NEW_YORK).toLocalDate()
-        return !date.isBefore(today.minusDays(7))
+    private fun fetchYahooChart(symbol: String): YahooChart? {
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$symbol" +
+            "?interval=1m&range=1d&includePrePost=true"
+        return YahooChartParser.parseChart(httpText(url), System.currentTimeMillis())
     }
 
     // ---------- Quote assembly ----------
     internal fun buildQuote(
         t: Ticker,
         stooq: Map<String, Live>?,
-        yahooQuote: (String) -> YahooQuote? = { runCatching { yahooLive(it) }.getOrNull() },
-        levelsProvider: (String) -> Levels? = ::getLevels,
+        chart: YahooChart?,
+        levels: Levels?,
+        daily: CandleSeries? = null,
+        hourly: CandleSeries? = null,
+        m15: CandleSeries? = null,
+        m5: CandleSeries? = null,
         now: Long = System.currentTimeMillis(),
         session: TradingSession = SessionClock.sessionAt(Instant.ofEpochMilli(now)),
     ): Quote {
-        val y = yahooQuote(t.symbol)
+        val y = chart?.live
         val s = stooq?.get(t.symbol)
-        val lv = levelsProvider(t.symbol)
-        val levelsFresh = lv != null && isLevelsFresh(lv, now)
-        val signalFresh = y != null && isSignalFresh(y.marketTimeMillis, now, session)
-        val signalAvailable = y != null && lv != null && levelsFresh && signalFresh
-        val signalQuality = when {
-            y == null || lv == null -> DataQuality.UNAVAILABLE
-            !signalFresh || !levelsFresh -> DataQuality.STALE
-            else -> DataQuality.DELAYED
+        val regularPrice = y?.price ?: s?.price ?: 0.0
+        val provider = when {
+            y != null -> SOURCE_YAHOO
+            s != null -> SOURCE_STOOQ
+            else -> SOURCE_NONE
         }
-
-        val signalPrice = y?.live?.price ?: 0.0
-        val prevClose = lv?.prevClose?.takeIf { it > 0.0 }
-            ?: y?.prevClose?.takeIf { it > 0.0 }
-            ?: 0.0
-        val displayQuality = when {
-            y == null -> DataQuality.UNAVAILABLE
-            !signalFresh -> DataQuality.STALE
-            else -> DataQuality.DELAYED
-        }
+        val regularTimestamp = chart?.marketTimeMillis?.takeIf { it > 0L }
+            ?: if (s != null) now else null
         val display = when {
-            y != null -> {
-                val pct = prevClose.takeIf { it > 0.0 }?.let {
-                    (y.live.price - it) / it * 100.0
-                }
-                PriceSnapshot(
-                    TradingSession.REGULAR, y.live.price, pct, y.marketTimeMillis,
-                    SOURCE_YAHOO, displayQuality, "Consolidated Yahoo regular-session price",
-                )
-            }
+            y != null -> PriceSnapshot(
+                TradingSession.REGULAR, y.price, null, regularTimestamp,
+                SOURCE_YAHOO, DataQuality.DELAYED, "Yahoo regular-session price",
+            )
             s != null -> PriceSnapshot(
                 TradingSession.REGULAR, s.price, null, now,
                 SOURCE_STOOQ, DataQuality.DELAYED, "Stooq regular-session fallback",
             )
             else -> null
         }
-
-        val warnings = buildList {
-            if (y == null) add("Yahoo consolidated signal unavailable")
-            if (lv == null) add("Previous-day support/resistance unavailable")
-            if (y != null && !signalFresh) add("Yahoo signal price stale")
-            if (lv != null && !levelsFresh) add("Support/resistance stale")
-            if (y == null && s != null) add("Stooq display fallback")
-            if (y == null && s == null) add("No market data")
+        val prevClose = levels?.prevClose ?: chart?.prevClose ?: 0.0
+        val support = levels?.support ?: 0.0
+        val resistance = levels?.resistance ?: 0.0
+        val input = AnalysisInput(
+            symbol = t.symbol,
+            nowMillis = now,
+            regularPrice = regularPrice,
+            previousClose = prevClose.takeIf { it > 0.0 },
+            previousDayHigh = resistance.takeIf { it > 0.0 },
+            previousDayLow = support.takeIf { it > 0.0 },
+            daily = daily,
+            hourly = hourly,
+            m15 = m15,
+            m5 = m5,
+            regularTimestampMillis = regularTimestamp,
+        )
+        val analysis = when {
+            regularPrice <= 0.0 -> MarketAnalysisEngine.waitAnalysis(input, "Regular-session price is unavailable")
+            levels == null -> MarketAnalysisEngine.waitAnalysis(input, "Previous completed day levels are unavailable")
+            else -> MarketAnalysisEngine.analyze(input)
         }
-
-        val q = Quote(
+        val warnings = buildList {
+            if (y == null && s == null) add("No regular-session price")
+            if (levels == null) add("Previous-day support/resistance unavailable")
+            if (chart == null) add("Yahoo chart unavailable")
+            if (analysis.unavailableFactors.isNotEmpty()) add("Unavailable factors: ${analysis.unavailableFactors.joinToString(", ")}")
+        }
+        return Quote(
             symbol = t.symbol,
             name = t.name,
-            price = signalPrice,
-            open = y?.live?.open ?: 0.0,
-            dayHigh = y?.live?.high ?: 0.0,
-            dayLow = y?.live?.low ?: 0.0,
+            price = regularPrice,
+            open = y?.open ?: 0.0,
+            dayHigh = y?.high ?: 0.0,
+            dayLow = y?.low ?: 0.0,
             prevClose = prevClose,
-            support = lv?.support ?: 0.0,
-            resistance = lv?.resistance ?: 0.0,
-            change1h = y?.change1h,
-            source = if (y != null) SOURCE_YAHOO else SOURCE_NONE,
-            fetchedAtMillis = y?.marketTimeMillis ?: 0L,
+            support = support,
+            resistance = resistance,
+            change1h = chart?.change1h,
+            source = provider,
+            fetchedAtMillis = regularTimestamp ?: 0L,
             display = display,
-            preMarket = y?.preMarket,
-            afterHours = y?.afterHours,
-            overnight = null,
+            preMarket = chart?.preMarket,
+            afterHours = chart?.afterHours,
+            overnight = chart?.overnight,
             marketState = session.name,
-            signalSource = if (y != null) SOURCE_YAHOO else SOURCE_NONE,
-            signalQuality = signalQuality,
+            signalSource = provider,
+            signalQuality = if (display != null) DataQuality.DELAYED else DataQuality.UNAVAILABLE,
             warnings = warnings,
+            analysis = analysis,
         )
-        return if (signalAvailable) withHistory(q) else q
     }
 
-    private fun withHistory(q: Quote): Quote {
-        val now = System.currentTimeMillis()
-        val list = synchronized(history) {
-            val l = history.getOrPut(q.symbol) { mutableListOf() }
-            l.add(now to q.price)
-            l.removeAll { it.first < now - 3 * 3600_000L }
-            l.toList()
-        }
-        if (q.change1h != null) return q
-        val base = list.firstOrNull { it.first >= now - 3600_000L && now - it.first >= 60_000L }
-        val ch = base?.let { (q.price - it.second) / it.second * 100.0 }
-        return q.copy(change1h = ch)
-    }
-
-    suspend fun fetchAll(): FetchResult = withContext(Dispatchers.IO) {
-        val stooq = runCatching { stooqLive() }.getOrNull()
+    suspend fun fetchAll(
+        diagnostics: DiagnosticsTracker? = null,
+        onQuote: ((Quote) -> Unit)? = null,
+    ): FetchResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val session = SessionClock.sessionAt(Instant.ofEpochMilli(now))
+        ProcessLogger.log(LogCategory.REFRESH, "Refresh started for ${TICKERS.size} tickers")
+        val stooq = runCatching { stooqLive() }.getOrElse {
+            ProcessLogger.log(LogCategory.PROVIDER, "Stooq regular request failed: ${it.message}")
+            null
+        }
+        val failures = java.util.concurrent.ConcurrentHashMap<String, String>()
         val quotes = TICKERS.map { t ->
-            async { buildQuote(t, stooq, now = now, session = session) }
+            async {
+                diagnostics?.markFetching(t.symbol)
+                try {
+                    val chart = runCatching { fetchYahooChart(t.symbol) }.getOrElse {
+                        ProcessLogger.log(LogCategory.PROVIDER, "Yahoo live chart failed: ${it.message}", t.symbol)
+                        null
+                    }
+                    val daily = runCatching { YahooHistoryClient.series(t.symbol, Timeframe.DAILY) }.getOrNull()
+                    val hourly = runCatching { YahooHistoryClient.series(t.symbol, Timeframe.H1) }.getOrNull()
+                    val m15 = runCatching { YahooHistoryClient.series(t.symbol, Timeframe.M15) }.getOrNull()
+                    val m5 = runCatching { YahooHistoryClient.series(t.symbol, Timeframe.M5) }.getOrNull()
+                    val levels = levelsFromSeries(daily, now)
+                        ?: runCatching { stooqLevels(t.symbol) }.getOrElse {
+                            ProcessLogger.log(LogCategory.VALIDATION, "No completed levels: ${it.message}", t.symbol)
+                            null
+                        }
+                    val q = buildQuote(t, stooq, chart, levels, daily, hourly, m15, m5, now, session)
+                    val ext = q.extendedSnapshots.maxByOrNull { it.timestampMillis ?: 0L }
+                    if (q.displayPrice != null) {
+                        diagnostics?.markSuccess(
+                            t.symbol,
+                            q.display?.source,
+                            ext?.source,
+                            q.displayTimestampMillis,
+                            ext?.timestampMillis,
+                            System.currentTimeMillis(),
+                        )
+                        ProcessLogger.log(
+                            LogCategory.ANALYSIS,
+                            "Signal ${q.signal} bull=${"%.0f".format(q.analysis?.bullishScore ?: 0.0)} " +
+                                "bear=${"%.0f".format(q.analysis?.bearishScore ?: 0.0)} " +
+                                "conf=${"%.0f".format(q.analysis?.confidence ?: 0.0)}",
+                            t.symbol,
+                        )
+                    } else {
+                        failures[t.symbol] = "No valid regular-session price"
+                        diagnostics?.markFailed(t.symbol, "NO_DATA", "No valid regular-session price")
+                    }
+                    onQuote?.invoke(q)
+                    q
+                } catch (t2: Throwable) {
+                    failures[t.symbol] = t2.message ?: "Fetch failed"
+                    diagnostics?.markFailed(t.symbol, "FETCH", t2.message ?: "Fetch failed")
+                    ProcessLogger.log(LogCategory.ERROR, "Ticker fetch failed: ${t2.message}", t.symbol)
+                    emptyQuote(t).also { onQuote?.invoke(it) }
+                }
+            }
         }.awaitAll()
         val warnings = buildList {
             if (stooq == null) add("Stooq unavailable")
             quotes.forEach { q -> q.warnings.forEach { add("${q.symbol}: $it") } }
         }.distinct()
-        FetchResult(quotes, warnings)
+        ProcessLogger.log(LogCategory.REFRESH, "Refresh finished: ${quotes.count { it.displayPrice != null }}/${TICKERS.size} with regular prices")
+        FetchResult(quotes, warnings, failures.toMap())
     }
 
-    // ---------- Debug/test only ----------
-    /** Kept isolated for tests and a future debug-only demo mode; never called by fetchAll. */
-    internal fun mockQuote(t: Ticker): Quote {
-        val start = mockPrices.getOrPut(t.symbol) {
-            t.base * (1 + (Random.nextDouble() - 0.5) * 0.04)
-        }
-        val np = (start * (1 + (Random.nextDouble() - 0.5) * 0.008)).coerceAtLeast(0.01)
-        mockPrices[t.symbol] = np
-        val sup = t.base * 0.99
-        val res = t.base * 1.01
-        return withHistory(
-            Quote(
-                t.symbol, t.name, np, t.base,
-                maxOf(np, res), minOf(np, sup),
-                t.base, sup, res, null, SOURCE_MOCK,
-                System.currentTimeMillis(),
-                display = PriceSnapshot(
-                    TradingSession.REGULAR, np, null, System.currentTimeMillis(),
-                    SOURCE_MOCK, DataQuality.MOCK, "Debug mock data",
-                ),
-                signalQuality = DataQuality.MOCK,
-            ),
+    private fun emptyQuote(t: Ticker): Quote {
+        val input = AnalysisInput(t.symbol, System.currentTimeMillis(), 0.0, null, null, null, null, null, null, null, null)
+        return Quote(
+            t.symbol, t.name, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, null, SOURCE_NONE,
+            display = null, signalQuality = DataQuality.UNAVAILABLE,
+            warnings = listOf("Fetch failed"),
+            analysis = MarketAnalysisEngine.waitAnalysis(input, "Fetch failed"),
         )
     }
 }

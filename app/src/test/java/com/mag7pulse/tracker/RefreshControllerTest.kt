@@ -51,12 +51,13 @@ class RefreshControllerTest {
     }
 
     @Test
-    fun failureKeepsLastSuccessAndSetsError() = runTest {
+    fun partialFailureKeepsPreviousSuccessfulCycleTimestamp() = runTest {
         var fail = false
         val controller = RefreshController(
             scope = this,
             fetch = {
-                if (fail) error("network down") else FetchResult(emptyList())
+                if (fail) FetchResult(emptyList(), failures = mapOf("AAPL" to "no data"))
+                else FetchResult(emptyList())
             },
             onSuccess = { _, _ -> },
             clock = { 2_000L },
@@ -69,25 +70,79 @@ class RefreshControllerTest {
         controller.refreshNow()
         runCurrent()
         assertEquals(2_000L, controller.state.value.lastSuccessMillis)
+        assertTrue(controller.state.value.lastError!!.contains("1 ticker"))
+        assertFalse(controller.state.value.lastCycleComplete)
+    }
+
+    @Test
+    fun failureKeepsLastSuccessAndSetsError() = runTest {
+        var fail = false
+        val controller = RefreshController(
+            scope = this,
+            fetch = { if (fail) error("network down") else FetchResult(emptyList()) },
+            onSuccess = { _, _ -> },
+            clock = { 3_000L },
+        )
+        controller.refreshNow()
+        runCurrent()
+        assertEquals(3_000L, controller.state.value.lastSuccessMillis)
+
+        fail = true
+        controller.refreshNow()
+        runCurrent()
+        assertEquals(3_000L, controller.state.value.lastSuccessMillis)
         assertEquals("network down", controller.state.value.lastError)
         assertFalse(controller.state.value.isRefreshing)
     }
 
     @Test
-    fun autoRefreshRunsEveryThirtySeconds() = runTest {
+    fun autoRefreshRunsEveryThirtySecondsAndTracksActive() = runTest {
         var calls = 0
+        val diagnostics = DiagnosticsTracker(clock = { 0L })
         val controller = RefreshController(
             scope = this,
             fetch = { calls++; FetchResult(emptyList()) },
             onSuccess = { _, _ -> },
             intervalMs = 30_000L,
+            diagnostics = diagnostics,
         )
         controller.startAutoRefresh()
         runCurrent()
         assertEquals(1, calls)
+        assertTrue(diagnostics.state.value.autoRefreshActive)
         advanceTimeBy(30_000L)
         runCurrent()
         assertEquals(2, calls)
         controller.stop()
+        assertFalse(diagnostics.state.value.autoRefreshActive)
+    }
+
+    @Test
+    fun diagnosticsTracksPerTickerSuccessAndFailure() = runTest {
+        val diagnostics = DiagnosticsTracker(clock = { 100L })
+        val controller = RefreshController(
+            scope = this,
+            fetch = {
+                diagnostics.markFetching("AAPL", 101L)
+                diagnostics.markSuccess("AAPL", Sources.YAHOO, Sources.YAHOO_PRE, 10L, 20L, 102L)
+                diagnostics.markFetching("MSFT", 101L)
+                diagnostics.markFailed("MSFT", "NO_DATA", "no price", 103L)
+                FetchResult(emptyList(), failures = mapOf("MSFT" to "no price"))
+            },
+            onSuccess = { _, _ -> },
+            clock = { 200L },
+            diagnostics = diagnostics,
+        )
+        controller.refreshNow()
+        runCurrent()
+        val s = diagnostics.state.value
+        assertEquals(RefreshStatus.SUCCESS, s.tickers.getValue("AAPL").status)
+        assertEquals(RefreshStatus.FAILED, s.tickers.getValue("MSFT").status)
+        assertEquals("NO_DATA", s.tickers.getValue("MSFT").lastErrorCategory)
+        assertEquals(1, s.successfulTickers)
+        assertEquals(1, s.failedTickers)
+        assertFalse(s.isRefreshing)
+        assertEquals(200L, s.finishedAtMillis)
+        assertEquals(0L, s.durationMs)
     }
 }

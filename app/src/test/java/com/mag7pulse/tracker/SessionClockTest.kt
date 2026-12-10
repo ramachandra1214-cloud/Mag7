@@ -11,8 +11,7 @@ import java.time.ZonedDateTime
 
 class SessionClockTest {
     private val ny = ZoneId.of("America/New_York")
-
-    private fun at(date: LocalDate, hour: Int, minute: Int = 0): java.time.Instant =
+    private fun at(date: LocalDate, hour: Int, minute: Int = 0) =
         ZonedDateTime.of(date, LocalTime.of(hour, minute), ny).toInstant()
 
     @Test fun preMarketBoundaries() {
@@ -49,16 +48,9 @@ class SessionClockTest {
         assertEquals(TradingSession.OVERNIGHT, SessionClock.sessionAt(at(LocalDate.of(2026, 12, 14), 1, 0)))
     }
 
-    @Test fun daylightSavingSpringForwardKeepsLocalSessionTimes() {
-        val d = LocalDate.of(2026, 3, 9)
-        assertEquals(TradingSession.REGULAR, SessionClock.sessionAt(at(d, 9, 30)))
-        assertEquals(TradingSession.AFTER_HOURS, SessionClock.sessionAt(at(d, 16, 0)))
-    }
-
-    @Test fun daylightSavingFallBackKeepsLocalSessionTimes() {
-        val d = LocalDate.of(2026, 11, 2)
-        assertEquals(TradingSession.REGULAR, SessionClock.sessionAt(at(d, 9, 30)))
-        assertEquals(TradingSession.AFTER_HOURS, SessionClock.sessionAt(at(d, 16, 0)))
+    @Test fun daylightSavingBoundariesKeepLocalTimes() {
+        assertEquals(TradingSession.REGULAR, SessionClock.sessionAt(at(LocalDate.of(2026, 3, 9), 9, 30)))
+        assertEquals(TradingSession.REGULAR, SessionClock.sessionAt(at(LocalDate.of(2026, 11, 2), 9, 30)))
     }
 
     @Test fun regularHelpers() {

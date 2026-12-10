@@ -1,5 +1,6 @@
 package com.mag7pulse.tracker
 
+import com.mag7pulse.tracker.analysis.SignalAnalysis
 import java.time.LocalDate
 import java.util.Locale
 
@@ -35,8 +36,7 @@ data class Live(val price: Double, val open: Double, val high: Double, val low: 
 
 /**
  * A single session price. [price] is null when the provider did not return a
- * valid value; callers must render NOT AVAILABLE rather than substitute
- * another session's price.
+ * valid value. The UI hides unavailable extended-hours values.
  */
 data class PriceSnapshot(
     val session: TradingSession,
@@ -50,6 +50,9 @@ data class PriceSnapshot(
     val available: Boolean
         get() = price != null && price.isFinite() && price > 0.0 &&
             quality != DataQuality.UNAVAILABLE
+
+    val hasTimestamp: Boolean
+        get() = timestampMillis != null && timestampMillis > 0L
 
     val sessionLabel: String
         get() = when (session) {
@@ -83,7 +86,7 @@ data class PriceSnapshot(
 data class Quote(
     val symbol: String,
     val name: String,
-    /** Consolidated Yahoo regular-session price used for the signal. 0 = unavailable. */
+    /** Regular-session price used by the signal engine. 0 = unavailable. */
     val price: Double,
     val open: Double,
     val dayHigh: Double,
@@ -93,9 +96,9 @@ data class Quote(
     val resistance: Double,
     val change1h: Double?,
     val source: String,
-    /** Epoch millis when the signal price was reported. 0 = unknown. */
+    /** Epoch millis when the regular price was reported. 0 = unknown. */
     val fetchedAtMillis: Long = 0L,
-    /** Streaming/display price, normally Alpaca IEX. Never used for the signal. */
+    /** Regular-session display snapshot. */
     val display: PriceSnapshot? = null,
     val preMarket: PriceSnapshot? = null,
     val afterHours: PriceSnapshot? = null,
@@ -104,6 +107,8 @@ data class Quote(
     val signalSource: String = source,
     val signalQuality: DataQuality = DataQuality.DELAYED,
     val warnings: List<String> = emptyList(),
+    /** Multi-factor analysis. The main screen shows only its final signal. */
+    val analysis: SignalAnalysis? = null,
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean
@@ -111,34 +116,30 @@ data class Quote(
             prevClose.isFinite() && price > 0.0 && support > 0.0 &&
             resistance > 0.0 && support < resistance && prevClose > 0.0
 
-    /**
-     * The signal is deliberately regular-session only. Stale, unavailable and
-     * mock signal inputs never produce CALL or PUT.
-     */
     val signalAvailable: Boolean
-        get() = isValid && signalQuality != DataQuality.STALE &&
-            signalQuality != DataQuality.UNAVAILABLE &&
-            signalQuality != DataQuality.MOCK &&
-            signalQuality != DataQuality.INDICATIVE
+        get() = analysis?.let { it.signal != Signal.WAIT || it.dataQualityScore > 0.0 }
+            ?: (isValid && signalQuality != DataQuality.STALE &&
+                signalQuality != DataQuality.UNAVAILABLE &&
+                signalQuality != DataQuality.MOCK &&
+                signalQuality != DataQuality.INDICATIVE)
 
-    /**
-     * Exact signal rule (previous completed trading day):
-     * support = previous day's Low, resistance = previous day's High.
-     * price > resistance = CALL, price < support = PUT, otherwise WAIT.
-     */
-    val signal: Signal
+    /** Fallback simple rule used only when no analysis was attached. */
+    val simpleSignal: Signal
         get() = when {
-            !signalAvailable -> Signal.WAIT
+            !isValid -> Signal.WAIT
             price > resistance -> Signal.CALL
             price < support -> Signal.PUT
             else -> Signal.WAIT
         }
 
+    val signal: Signal
+        get() = analysis?.signal ?: if (signalAvailable) simpleSignal else Signal.WAIT
+
     val signalUnavailableText: String
         get() = "WAIT — SIGNAL DATA UNAVAILABLE"
 
     val displayPrice: Double?
-        get() = display?.takeIf { it.available }?.price ?: price.takeIf { isValid }
+        get() = display?.takeIf { it.available }?.price ?: price.takeIf { it.isFinite() && it > 0.0 }
 
     val displaySource: String
         get() = display?.source ?: source
@@ -150,13 +151,14 @@ data class Quote(
         get() = display?.timestampMillis ?: fetchedAtMillis.takeIf { it > 0L }
 
     val dayChangePct: Double
-        get() = if (price.isFinite() && prevClose.isFinite() && prevClose > 0.0) {
-            (price - prevClose) / prevClose * 100
-        } else 0.0
+        get() {
+            val p = displayPrice ?: return 0.0
+            return if (prevClose.isFinite() && prevClose > 0.0) (p - prevClose) / prevClose * 100 else 0.0
+        }
 
     val distanceText: String
         get() {
-            if (!signalAvailable) return "—"
+            if (!isValid) return "—"
             fun p(v: Double) = String.format(Locale.US, "%.1f", v)
             return when (signal) {
                 Signal.CALL -> "${p((price - resistance) / resistance * 100)}% above Resistance"
@@ -168,4 +170,8 @@ data class Quote(
                         "${p((resistance - price) / resistance * 100)}% below Resistance"
             }
         }
+
+    /** Actual provider-returned extended prices only. No placeholders. */
+    val extendedSnapshots: List<PriceSnapshot>
+        get() = listOfNotNull(preMarket, afterHours, overnight).filter { it.available && it.hasTimestamp }
 }
