@@ -109,6 +109,8 @@ data class Quote(
     val warnings: List<String> = emptyList(),
     /** Multi-factor analysis. The main screen shows only its final signal. */
     val analysis: SignalAnalysis? = null,
+    /** Last 60 completed daily closes, oldest first, for the detail chart. */
+    val sparkline: List<Double> = emptyList(),
 ) {
     /** True only when every value a signal depends on is a real, positive price. */
     val isValid: Boolean

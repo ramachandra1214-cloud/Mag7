@@ -20,8 +20,8 @@ app/build/outputs/apk/debug/app-debug.apk
 | minSdk | 26 |
 | targetSdk | 34 |
 | compileSdk | 34 |
-| APK size | 8,631,166 bytes |
-| SHA-256 | `c3dda8dbaa7ba21d86333af01bbaeb0d965f00ab606b31760cdbcec81cf2ac78` |
+| APK size | 8,637,337 bytes |
+| SHA-256 | `8e0807553881186bd0579d98594a775173b2b876635d17dd417bf4aaf760ce87` |
 | Signature | APK Signature Scheme v2, Android Debug key |
 | Launch activity | `com.mag7pulse.tracker.MainActivity` |
 | App label | Mag 7 Pulse |
@@ -109,8 +109,9 @@ Full evidence: `TEST_RESULTS.md`.
 - Manual refresh uses a spinner, refreshes all eight tickers and ignores
   overlapping taps.
 - Automatic foreground refresh remains every 30 seconds.
-- Detail screen shows ticker, large regular price, signal, support/resistance,
-  available extended prices, last successful update and analysis.
+- Detail screen shows ticker, large regular price, a Canvas price chart of the
+  last 60 completed daily closes, signal, support/resistance, available
+  extended prices, last successful update and analysis.
 - Diagnostics screen is reachable from the small gear action.
 
 ### Alpaca removal

@@ -59,6 +59,7 @@ Pre $233.10 (+0.3%) • After $231.90 (-0.2%) • Overnight $234.00 (+0.7%)
 - CALL / PUT / WAIT badge
 - Support and Resistance cards
 - Available extended-hours prices
+- Price chart of the last 60 completed daily closes
 - Last successful update time
 - Analysis section: bullish/bearish scores, confidence score, market regime,
   trend, momentum, volume status, data quality, supporting evidence, caution

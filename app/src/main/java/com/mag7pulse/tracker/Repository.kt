@@ -194,6 +194,9 @@ object Repository {
             if (chart == null) add("Yahoo chart unavailable")
             if (analysis.unavailableFactors.isNotEmpty()) add("Unavailable factors: ${analysis.unavailableFactors.joinToString(", ")}")
         }
+        val sparkline = daily
+            ?.let { MarketDataValidator.validate(it, now).completed.takeLast(60).map { c -> c.close } }
+            ?: emptyList()
         return Quote(
             symbol = t.symbol,
             name = t.name,
@@ -216,6 +219,7 @@ object Repository {
             signalQuality = if (display != null) DataQuality.DELAYED else DataQuality.UNAVAILABLE,
             warnings = warnings,
             analysis = analysis,
+            sparkline = sparkline,
         )
     }
 

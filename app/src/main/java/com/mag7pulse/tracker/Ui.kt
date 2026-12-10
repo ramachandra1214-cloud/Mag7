@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -222,6 +223,8 @@ fun DetailScreen(q: Quote, refresh: RefreshState, onBack: () -> Unit) {
         Text(q.displayPrice?.let { "$" + f2(it) } ?: "—", color = TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold)
         extendedLine(q)?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
         Spacer(Modifier.height(12.dp))
+        PriceChart(q)
+        Spacer(Modifier.height(14.dp))
         SignalBadge(q.signal, big = true)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -239,6 +242,54 @@ fun DetailScreen(q: Quote, refresh: RefreshState, onBack: () -> Unit) {
                 "Confidence is a heuristic score, not a probability. Informational only; not financial advice.",
             color = TextSecondary, fontSize = 10.sp, lineHeight = 15.sp,
         )
+    }
+}
+
+@Composable
+fun PriceChart(q: Quote) {
+    val points = q.sparkline
+    Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("PRICE", color = TextSecondary, fontSize = 9.sp)
+            Text(
+                if (points.size >= 2) "LAST ${points.size} DAILY CLOSES" else "DAILY CHART",
+                color = TextSecondary, fontSize = 9.sp,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (points.size < 2) {
+            Text("Chart data unavailable", color = TextSecondary, fontSize = 12.sp)
+        } else {
+            val min = points.minOrNull()!!
+            val max = points.maxOrNull()!!
+            val rising = points.last() >= points.first()
+            Box(Modifier.fillMaxWidth().height(120.dp)) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val left = 0f
+                    val top = 0f
+                    val right = size.width
+                    val bottom = size.height
+                    val span = (max - min).coerceAtLeast(0.01)
+                    fun x(i: Int) = left + (right - left) * i / (points.size - 1).toFloat()
+                    fun y(v: Double) = bottom - ((v - min) / span * (bottom - top)).toFloat()
+                    for (g in 1..3) {
+                        val gy = top + (bottom - top) * g / 4f
+                        drawLine(Divider, Offset(left, gy), Offset(right, gy), strokeWidth = 1f)
+                    }
+                    val path = Path()
+                    points.forEachIndexed { i, v ->
+                        if (i == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v))
+                    }
+                    drawPath(path, color = if (rising) Green else Red, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                    drawCircle(if (rising) Green else Red, radius = 3.dp.toPx(), center = Offset(x(points.lastIndex), y(points.last())))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("$" + f2(min), color = TextSecondary, fontSize = 9.sp)
+                Text("$" + f2(max), color = TextSecondary, fontSize = 9.sp)
+            }
+        }
     }
 }
 
