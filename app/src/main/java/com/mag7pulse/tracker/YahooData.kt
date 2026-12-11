@@ -57,7 +57,7 @@ data class YahooChart(
 )
 
 object YahooChartParser {
-    private val NY = SessionClock.NEW_YORK
+    private val NY by lazy { SessionClock.NEW_YORK }
 
     private fun chartResult(json: String): JSONObject? = runCatching {
         JSONObject(json).optJSONObject("chart")

@@ -153,16 +153,16 @@ fun DiagnosticsScreen(
         AlpacaDiagnostics(alpaca)
         Spacer(Modifier.height(14.dp))
         Text("Tickers", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        TICKERS.forEach { t ->
-            val d = diag.tickers[t.symbol] ?: TickerDiagnostics(t.symbol)
+        diag.tickers.values.forEach { d ->
+            val symbol = d.symbol
             Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(t.symbol, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(symbol, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(d.status.name, color = statusColor(d.status), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("Duration: ${d.durationMs?.let { "$it ms" } ?: "—"}", color = TextSecondary, fontSize = 10.sp)
                 Text("Regular: ${d.providerRegular ?: "—"} • provider ts ${d.regularProviderTimestampMillis?.let(::fullTime) ?: "—"}", color = TextSecondary, fontSize = 10.sp)
-                val q = quotes.firstOrNull { it.symbol == t.symbol }
+                val q = quotes.firstOrNull { it.symbol == symbol }
                 q?.let {
                     Text(
                         "Price: ${it.displayPrice?.let { p -> "$" + f2(p) } ?: "—"} • " +

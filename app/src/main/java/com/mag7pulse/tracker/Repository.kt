@@ -29,7 +29,7 @@ object Repository {
     const val SOURCE_YAHOO_POST = Sources.YAHOO_POST
     const val SOURCE_YAHOO_OVERNIGHT = Sources.YAHOO_OVERNIGHT
 
-    private val NEW_YORK: ZoneId = SessionClock.NEW_YORK
+    private val NEW_YORK: ZoneId by lazy { SessionClock.NEW_YORK }
     private val levelsCache = ConcurrentHashMap<String, Pair<Long, Levels>>()
 
     internal fun isValidLive(l: Live): Boolean =
@@ -123,8 +123,9 @@ object Repository {
             ?: error("Yahoo chart response could not be parsed")
     }
 
-    private fun fetchStooq(): Map<String, Live>? {
-        val symbols = TICKERS.joinToString(",") { "${it.providerSymbol.lowercase()}.us" }
+    private fun fetchStooq(tickers: List<Ticker>): Map<String, Live>? {
+        if (tickers.isEmpty()) return null
+        val symbols = tickers.joinToString(",") { "${it.providerSymbol.lowercase()}.us" }
         val url = "https://stooq.com/q/l/?s=$symbols&f=sd2t2ohlcv&h&e=csv"
         return try {
             parseStooqCsv(httpText(url, timeoutMs = 4_000)).takeIf { it.isNotEmpty() }
@@ -427,17 +428,26 @@ object Repository {
             null
         }
 
+    private fun providerFailure(t: Ticker, message: String): String =
+        if (t.isUserAdded) "$message — ${t.symbol} may be unsupported or unavailable from Stooq/Yahoo" else message
+
+    /** Default symbols may use the labelled synthetic fallback; user-added symbols never do. */
+    internal fun fallbackQuote(t: Ticker, error: String, now: Long): Quote? =
+        if (t.allowMockFallback) mockQuote(t, error, now) else null
+
     suspend fun fetchAll(
+        tickers: List<Ticker> = TICKERS,
         diagnostics: DiagnosticsTracker? = null,
         previousQuotes: Map<String, Quote> = emptyMap(),
         onQuote: ((Quote) -> Unit)? = null,
     ): FetchResult = withContext(Dispatchers.IO) {
+        if (tickers.isEmpty()) return@withContext FetchResult(emptyList())
         val now = System.currentTimeMillis()
         val session = SessionClock.sessionAt(Instant.ofEpochMilli(now))
-        ProcessLogger.log(LogCategory.REFRESH, "Refresh started for ${TICKERS.size} tickers")
-        val stooq = fetchStooq()
+        ProcessLogger.log(LogCategory.REFRESH, "Refresh started for ${tickers.size} tickers")
+        val stooq = fetchStooq(tickers)
         val failures = java.util.concurrent.ConcurrentHashMap<String, String>()
-        val quotes = TICKERS.map { t ->
+        val quotes = tickers.map { t ->
             async {
                 diagnostics?.markFetching(t.symbol)
                 var failureCategory: String? = null
@@ -462,13 +472,15 @@ object Repository {
                         null
                     }
                     val incoming = buildQuote(t, stooq, chart, levels, daily, hourly, m15, m5, now, session)
-                    val effectiveFailure = failureMessage ?: if (incoming.displayPrice == null) "No provider data" else null
+                    val rawFailure = failureMessage ?: if (incoming.displayPrice == null) "No provider data" else null
+                    val effectiveFailure = rawFailure?.let { providerFailure(t, it) }
+                    val fallback = fallbackQuote(t, effectiveFailure ?: "No provider data", now)
                     val q = retainLastKnown(
                         previousQuotes[t.symbol],
                         incoming,
                         now,
                         effectiveFailure,
-                        mockQuote(t, effectiveFailure ?: "No provider data", now),
+                        fallback,
                     )
                     val ext = q.extendedSnapshots.maxByOrNull { it.timestampMillis ?: 0L }
                     if (effectiveFailure != null) {
@@ -506,15 +518,17 @@ object Repository {
                 } catch (t2: Throwable) {
                     val category = fetchErrorCategory(t2)
                     val message = t2.message?.takeIf { it.isNotBlank() } ?: "Fetch failed"
-                    failures[t.symbol] = message
-                    diagnostics?.markFailed(t.symbol, category, message)
-                    ProcessLogger.log(LogCategory.ERROR, "Ticker fetch failed: $message", t.symbol)
+                    val effectiveFailure = providerFailure(t, message)
+                    failures[t.symbol] = effectiveFailure
+                    diagnostics?.markFailed(t.symbol, category, effectiveFailure)
+                    ProcessLogger.log(LogCategory.ERROR, "Ticker fetch failed: $effectiveFailure", t.symbol)
+                    val fallback = fallbackQuote(t, effectiveFailure, now)
                     val q = retainLastKnown(
                         previousQuotes[t.symbol],
-                        emptyQuote(t, message),
+                        emptyQuote(t, effectiveFailure),
                         now,
-                        message,
-                        mockQuote(t, message, now),
+                        effectiveFailure,
+                        fallback,
                     )
                     onQuote?.invoke(q)
                     q
@@ -524,7 +538,7 @@ object Repository {
         val warnings = buildList {
             quotes.forEach { q -> q.warnings.forEach { add("${q.symbol}: $it") } }
         }.distinct()
-        ProcessLogger.log(LogCategory.REFRESH, "Refresh finished: ${quotes.count { it.displayPrice != null }}/${TICKERS.size} with regular prices")
+        ProcessLogger.log(LogCategory.REFRESH, "Refresh finished: ${quotes.count { it.displayPrice != null }}/${tickers.size} with regular prices")
         FetchResult(quotes, warnings, failures.toMap())
     }
 

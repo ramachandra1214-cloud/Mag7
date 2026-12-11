@@ -12,12 +12,12 @@ import org.junit.Test
  * Opt-in network test:
  *   MAG7_LIVE_TEST=1 ./gradlew testDebugUnitTest --tests '*LiveProviderIntegrationTest'
  *
- * It verifies the real Yahoo path, all eight tickers, freshness, intraday
+ * It verifies the real Yahoo path, all eleven tickers, freshness, intraday
  * availability and the analysis engine. It is skipped in normal offline runs.
  */
 class LiveProviderIntegrationTest {
     @Test
-    fun liveFetchCoversAllEightTickersWithAnalysis() {
+    fun liveFetchCoversAllElevenTickersWithAnalysis() {
         assumeTrue(
             "Set MAG7_LIVE_TEST=1 to run the live Yahoo/Stooq integration test",
             System.getenv("MAG7_LIVE_TEST") == "1",
@@ -25,7 +25,7 @@ class LiveProviderIntegrationTest {
         val result = runBlocking { Repository.fetchAll() }
         val quotes = result.quotes
         assertEquals(TICKERS.map { it.symbol }, quotes.map { it.symbol })
-        assertEquals(8, quotes.size)
+        assertEquals(11, quotes.size)
         quotes.forEach { q ->
             assertNotNull("${q.symbol} should have an analysis result", q.analysis)
             assertNotNull("${q.symbol} should have freshness metadata", q.freshness)
@@ -59,7 +59,7 @@ class LiveProviderIntegrationTest {
     }
 
     @Test
-    fun liveYahooIntradayTimeframesCoverAllEight() = runBlocking {
+    fun liveYahooIntradayTimeframesCoverAllEleven() = runBlocking {
         assumeTrue(
             "Set MAG7_LIVE_TEST=1 to run the live Yahoo intraday test",
             System.getenv("MAG7_LIVE_TEST") == "1",

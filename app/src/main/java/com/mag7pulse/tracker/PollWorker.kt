@@ -19,7 +19,8 @@ import kotlinx.coroutines.withContext
 class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         return try {
-            val daily = Repository.fetchAll()
+            val watchlist = WatchlistRepository(SharedPreferencesWatchlistStorage(applicationContext)).tickers()
+            val daily = Repository.fetchAll(watchlist)
             val quotes = daily.quotes
             SignalChangeMonitor.check(applicationContext, quotes, daily.failures.isEmpty())
             withContext(Dispatchers.IO) {
@@ -29,7 +30,7 @@ class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 } else {
                     null
                 }
-                val enriched = IntradayCoordinator(provider).enrich(quotes, System.currentTimeMillis())
+                val enriched = IntradayCoordinator(provider).enrich(quotes, System.currentTimeMillis(), watchlist)
                 val analyses = enriched.quotes.mapNotNull { q ->
                     q.intraday?.let { q.symbol to it }
                 }.toMap()

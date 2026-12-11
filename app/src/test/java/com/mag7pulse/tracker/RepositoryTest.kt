@@ -34,7 +34,7 @@ class RepositoryTest {
         )
     }
 
-    @Test fun stooqCsvParsesAllEight() {
+    @Test fun stooqCsvParsesSampleRows() {
         val csv = "Symbol,Date,Time,Open,High,Low,Close,Volume\n" +
             "AAPL.US,2026-12-09,21:00:00,350.00,355.00,348.00,352.27,1000\n" +
             "MSFT.US,2026-12-09,21:00:00,430.00,435.00,428.00,432.10,1000\n"
@@ -194,11 +194,11 @@ class RepositoryTest {
         assertTrue(levels!!.date!!.isBefore(today))
     }
 
-    @Test fun onlyEightTickers() {
-        assertEquals(8, TICKERS.size)
+    @Test fun onlyElevenDefaultTickers() {
+        assertEquals(11, DEFAULT_TICKERS.size)
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
-            TICKERS.map { it.symbol },
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "GLD", "SLV", "VEEV"),
+            DEFAULT_TICKERS.map { it.symbol },
         )
     }
 }

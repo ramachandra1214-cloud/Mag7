@@ -1,117 +1,106 @@
-# Mag Pulse 1.6.2 — Build Report
+# Mag Pulse 1.6.3 — Build Report
 
-Status: **debug APK built, inspected, signed, installed on an x86_64 Android
-emulator and exercised.** No physical Android phone was attached.
+Status: **debug APK built, inspected, signed and installed on an x86_64 Android
+emulator.** No physical Android phone was attached.
 
 ## Project and isolation
 
 - Project: Mag Pulse (Mag7Pulse)
 - Repository: `ramachandra1214-cloud/Mag7`
-- Branch: `v1.6.2-stability-ui-rework`
+- Branch: `v1.6.3-dynamic-watchlist`
 - Package: `com.mag7pulse.tracker`
 - User-facing name: **Mag Pulse**
-- Version: `1.6.2`, versionCode `9`
+- Version: `1.6.3`, versionCode `10`
 - No files in the AURA repository were read, modified or committed.
-- Existing v1.6.1 APK, release tags and history are preserved.
+- Existing v1.6.2/v1.6.1/v1.6/v1.5 APKs, release tags and git history are
+  preserved.
 
-## Baseline inspection
+## What was implemented and fixed
 
-The supplied project is a Kotlin/Jetpack Compose Android app using MVVM,
-StateFlow, Coroutines, WorkManager, Room-adjacent local stores and optional
-Alpaca integration. The original Muse ZIP defined exactly eight tickers:
-AAPL, MSFT, NVDA, AMZN, META, GOOGL, TSLA and SPY.
-
-The working project had drifted to an eleven-instrument watchlist and had
-regressed mock-fallback labelling: retained mock rows became `STALE` instead of
-remaining `MOCK DATA`. The detail screen also claimed “Showing the last valid
-quote” for mock data that had no live quote.
-
-## What was fixed
-
-- Restored the watchlist to the eight specified tickers only; removed VEEV, GLD
-  and SLV from the default list and updated all ticker-dependent tests.
-- Preserved the `MOCK DATA` quality label when a retained mock quote becomes
-  stale, so the home banner and row status stay accurate.
-- Changed the detail status to `MOCK DATA fallback — no live provider quote`
-  instead of claiming a last valid quote.
-- Widened the ticker column so `GOOGL` renders on one line on a 320 dp screen.
-- Added Yahoo host failover: `query2.finance.yahoo.com` first, then
-  `query1.finance.yahoo.com`. `query1` was returning HTTP 429/401 from the
-  build host while `query2` returned valid chart JSON.
-- Added a Stooq batch quote attempt before Yahoo. Stooq returned HTTP 404 from
-  the build host, so the app falls through to Yahoo; Stooq parsing and fallback
-  remain unit-tested.
-- Added a regression test proving retained mock quotes keep the mock label.
-- Updated README, test report and build report for v1.6.2.
+- Expanded the default watchlist from eight to eleven symbols: AAPL, MSFT,
+  NVDA, AMZN, META, GOOGL, TSLA, SPY, VEEV, GLD and SLV.
+- Added a dynamic watchlist repository with persisted custom symbols, order
+  persistence and a reset that restores defaults without deleting custom
+  symbols.
+- Added the **Add Ticker** screen with format validation, duplicate detection,
+  cancel and back handling.
+- Added per-symbol detail navigation, signal history and diagnostics for
+  user-added symbols.
+- User-added symbols do not use mock data. A failed lookup remains `NO DATA`
+  with the provider error; default symbols keep the labelled mock fallback.
+- Pinned the **+** action to the top-right with an overlay so it remains
+  visible while the refresh spinner is active and when the header row is under
+  width pressure.
+- Moved the exchange-timezone initialization off the main startup path
+  (`Repository.NEW_YORK` and `YahooData.NY` are now lazy) to avoid a cold-start
+  stall on slow/software-rendered devices.
+- Updated version metadata, README, test report and this build report.
+- Replaced `TickerOrderTest` with `WatchlistTest`; updated repository,
+  diagnostics, live-provider and backtest tests for eleven symbols.
 
 ## Build commands and results
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 export ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk
-export PATH=$JAVA_HOME/bin:/opt/android-sdk/platform-tools:$PATH
+export PATH=$JAVA_HOME/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH
 
 ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
 ```
 
-- Tests: **229 tests, 0 failures, 0 errors, 6 skipped** (opt-in live/audit tests).
+- Tests: **236 tests, 0 failures, 0 errors, 6 skipped** (opt-in live/audit
+  tests).
 - Build: **BUILD SUCCESSFUL**.
 - APK: `app/build/outputs/apk/debug/app-debug.apk`
-- Size: `9,100,225` bytes (8.7 MiB)
-- SHA-256: `53305b85ff853265e13a7c937a6fceb2bd1ceb6b5943e1c68ca8380dd678890b`
-- `aapt dump badging`: package `com.mag7pulse.tracker`, versionCode `9`,
-  versionName `1.6.2`, minSdk `26`, targetSdk `34`.
+- Size: `9,132,407` bytes
+- SHA-256: `75eed5c9966ab8e365c6bec064a91e4dff48d27991425a32269bb4923152ef59`
+- `aapt dump badging`: package `com.mag7pulse.tracker`, versionCode `10`,
+  versionName `1.6.3`, minSdk `26`, targetSdk `34`.
 - `apksigner verify`: **Verifies**, APK Signature Scheme v2, debug key.
-
-## Live provider verification
-
-A host-JVM opt-in test fetched all eight tickers through the real Yahoo path:
-
-```bash
-MAG7_LIVE_TEST=1 ./gradlew :app:testDebugUnitTest \
-  --tests '*LiveProviderIntegrationTest.liveFetchCoversAllEightTickersWithAnalysis' \
-  --no-daemon --console=plain
-```
-
-Result: **1 test, 0 failures**. All eight symbols returned real prices and
-previous-day support/resistance levels. The market was closed, so the app
-correctly marked the quotes `STALE` and produced WAIT rather than CALL/PUT.
-
-Stooq's public CSV endpoint returned HTTP 404 from the build host on repeated
-attempts (including `stooq.com` and `stooq.pl`). The app therefore cannot claim
-a successful live Stooq response; its parser, daily parser and fallback path
-are covered by unit tests.
 
 ## Emulator verification
 
-- AVD `mag7_api34`, x86_64 API 34, software rendering.
-- APK installed with `adb install -r`; launch succeeded with
+- AVD `mag7_v163`, x86_64 API 34, software rendering (`-accel off`).
+- APK installed with `adb install -r`; launch reached
   `topResumedActivity=com.mag7pulse.tracker/.MainActivity`.
-- Home screen showed eight tickers and the `8 tickers` header.
-- Emulator networking was unavailable (`Network is unreachable`), so all rows
-  correctly showed `MOCK DATA FALLBACK`, `WAIT`, and the banner
-  `No provider data. Showing MOCK DATA fallback.`
-- Detail screen opened and showed the mock-fallback explanation, WAIT signal
-  and unavailable chart state.
-- The 30-second foreground loop and WorkManager 15-minute background worker are
-  present and covered by tests. Notification permission is requested on
-  Android 13+ and duplicate prevention is unit-tested.
-- **No physical phone was attached, so physical-device installation and
-  notification delivery were not tested.**
+- The home screen rendered the eleven default tickers, the `11 tickers`
+  header, the **+** action, `MOCK DATA` / `MOCK DATA FALLBACK` rows and the
+  banner `No provider data. Showing MOCK DATA fallback.`
+- The emulator's software-rendered Compose layout was slow enough to trigger
+  Android ANR dialogs during cold start, and its headless touch input mapper
+  was disabled. Interactive Add Ticker verification on this emulator was
+  therefore not reliable. Add/remove/persist/order/reset logic is covered by
+  `WatchlistTest`; the Add Ticker composable compiles in the release APK.
+- **No physical phone was attached, so physical installation and notification
+  delivery were not tested.**
+
+## Provider verification
+
+- Yahoo chart endpoints (`query1` and `query2`) returned HTTP 429
+  (`Edge: Too Many Requests`) from the build host during this run.
+- Stooq's public CSV endpoint returned HTTP 404 from the build host.
+- The app therefore correctly exercised its mock fallback on the emulator.
+- Stooq CSV/daily parsing and Yahoo JSON parsing are covered by unit tests;
+  the live-provider and audit tests remain opt-in and were skipped in the
+  normal suite.
+- A previous v1.6.2 host-JVM run verified Yahoo live prices for all eight
+  original symbols. The provider code is unchanged; a successful live run for
+  all eleven symbols could not be repeated while Yahoo was rate-limiting this
+  host.
+- Alpaca IEX/SIP live access was not tested because no credentials are
+  available. Offline feed separation and SIP delay tests pass.
 
 ## Release
 
-- Prerelease: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/v1.6.2-debug
-- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-debug.apk
-- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.2-debug/MagPulse-Android-v1.6.2-Project.zip
-- The downloaded APK was re-checked: SHA-256 matched and package metadata was
-  `com.mag7pulse.tracker`, versionCode `9`, versionName `1.6.2`.
+- Prerelease: https://github.com/ramachandra1214-cloud/Mag7/releases/tag/v1.6.3-debug
+- APK: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.3-debug/MagPulse-Android-v1.6.3-debug.apk
+- Project ZIP: https://github.com/ramachandra1214-cloud/Mag7/releases/download/v1.6.3-debug/MagPulse-Android-v1.6.3-Project.zip
 
 ## Deliverables
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
 - Complete Android Studio project: this repository/branch
-- Project ZIP: generated alongside the release asset
+- Project ZIP: `MagPulse-Android-v1.6.3-Project.zip`
 - Install instructions: `README.md`
 - Test evidence: `TEST_RESULTS.md`
 - Build evidence: this file

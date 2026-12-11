@@ -73,7 +73,7 @@ fun AlpacaSettingsScreen(
         Text("‹ Back", color = Green, fontSize = 14.sp, modifier = Modifier.padding(vertical = 4.dp).clickableNoRipple(onBack))
         Spacer(Modifier.height(12.dp))
         Text("Mag Pulse", color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("1.6.2 · Consolidated Market Intelligence", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("1.6.3 · Dynamic Watchlist", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Alpaca Market Data", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Read-only market data. No trading, orders or account changes.", color = TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
@@ -226,7 +226,7 @@ private fun Context.findActivity(): Activity? {
     return current as? Activity
 }
 
-private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.padding(2.dp).clickable(
         indication = null,
         interactionSource = MutableInteractionSource(),

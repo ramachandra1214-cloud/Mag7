@@ -33,6 +33,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -97,12 +99,15 @@ fun App(vm: MainViewModel) {
     val research by vm.research.collectAsStateWithLifecycle()
     val signalHistory by vm.signalHistory.collectAsStateWithLifecycle()
     val signalChangeNotifications by vm.signalChangeNotifications.collectAsStateWithLifecycle()
+    val watchlist by vm.watchlist.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
+    var showAddTicker by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSignalHistory by remember { mutableStateOf(false) }
-    BackHandler(selected != null || showDiagnostics || showSettings || showSignalHistory) {
+    BackHandler(selected != null || showDiagnostics || showSettings || showSignalHistory || showAddTicker) {
         when {
+            showAddTicker -> showAddTicker = false
             showSignalHistory -> showSignalHistory = false
             showSettings -> showSettings = false
             showDiagnostics -> showDiagnostics = false
@@ -112,6 +117,10 @@ fun App(vm: MainViewModel) {
     val selectedQuote = AppNavigation.selectedQuote(quotes, selected)
     Box(Modifier.fillMaxSize().background(Bg)) {
         when {
+            showAddTicker -> AddTickerScreen(
+                onAdd = vm::addTicker,
+                onBack = { showAddTicker = false },
+            )
             showSignalHistory -> SignalHistoryScreen(
                 events = signalHistory,
                 onClear = vm::clearSignalHistory,
@@ -145,6 +154,8 @@ fun App(vm: MainViewModel) {
                 { showSettings = true },
                 vm::moveTicker,
                 vm::resetTickerOrder,
+                watchlist.size,
+                { showAddTicker = true },
             )
         }
     }
@@ -162,6 +173,8 @@ fun MainScreen(
     onSettings: () -> Unit,
     onMove: (Int, Int) -> Unit,
     onResetOrder: () -> Unit,
+    watchlistCount: Int,
+    onAddTicker: () -> Unit,
 ) {
     var dragSymbol by remember { mutableStateOf<String?>(null) }
     var dragStartIndex by remember { mutableIntStateOf(-1) }
@@ -175,7 +188,7 @@ fun MainScreen(
     }
     val rowHeightPx = with(LocalDensity.current) { 92.dp.toPx() }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        MainHeader(alpaca, refresh, onRefresh, onDiagnostics, onSettings)
+        MainHeader(alpaca, refresh, onRefresh, onDiagnostics, onSettings, watchlistCount, onAddTicker)
         ColumnHeader()
         OrderHint(onResetOrder)
         HomeStateBanner(quotes, refresh)
@@ -258,36 +271,50 @@ fun MainHeader(
     onRefresh: () -> Unit,
     onDiagnostics: () -> Unit,
     onSettings: () -> Unit,
+    watchlistCount: Int,
+    onAddTicker: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.logo_mag_pulse),
-            contentDescription = "Mag Pulse mark",
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text("Mag ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.weight(1f))
-        Text("8 tickers", color = TextSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
-        HeaderRefreshIcon(refresh, onRefresh)
-        Spacer(Modifier.width(4.dp))
-        val alpacaLabel = alpacaStatusLabel(alpaca.credentialState)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 52.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.logo_mag_pulse),
+                contentDescription = "Mag Pulse mark",
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("Mag ", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Pulse", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("$watchlistCount tickers", color = TextSecondary, fontSize = 9.sp, maxLines = 1, softWrap = false)
+            HeaderRefreshIcon(refresh, onRefresh)
+            Spacer(Modifier.width(4.dp))
+            val alpacaLabel = alpacaStatusLabel(alpaca.credentialState)
+            Text(
+                alpacaLabel.first,
+                color = alpacaLabel.second,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(4.dp),
+            )
+            Text(
+                "⚙", color = TextSecondary, fontSize = 15.sp,
+                modifier = Modifier.clip(CircleShape).clickable { onDiagnostics() }.padding(5.dp),
+            )
+        }
         Text(
-            alpacaLabel.first,
-            color = alpacaLabel.second,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { onSettings() }.padding(4.dp),
-        )
-        Text(
-            "⚙", color = TextSecondary, fontSize = 15.sp,
-            modifier = Modifier.clip(CircleShape).clickable { onDiagnostics() }.padding(5.dp),
+            "+", color = Green, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 16.dp)
+                .clip(CircleShape)
+                .clickable { onAddTicker() }
+                .padding(horizontal = 5.dp)
+                .semantics { contentDescription = "Add ticker" },
         )
     }
 }
@@ -482,10 +509,13 @@ fun DetailScreen(
             color = TextSecondary, fontSize = 10.sp,
         )
         q.refreshError?.let {
-            val status = if (q.displayQuality == DataQuality.MOCK) {
-                "MOCK DATA fallback — no live provider quote. Provider error: $it."
-            } else {
-                "Latest refresh failed: $it. Showing the last valid quote."
+            val status = when {
+                q.displayQuality == DataQuality.MOCK ->
+                    "MOCK DATA fallback — no live provider quote. Provider error: $it."
+                q.displayPrice == null ->
+                    "No valid quote available: $it. No mock price is fabricated for this symbol."
+                else ->
+                    "Latest refresh failed: $it. Showing the last valid quote."
             }
             Text(status, color = Yellow, fontSize = 10.sp)
         }

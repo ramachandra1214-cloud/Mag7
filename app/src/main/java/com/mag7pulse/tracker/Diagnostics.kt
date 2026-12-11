@@ -57,6 +57,20 @@ class DiagnosticsTracker(private val clock: () -> Long = System::currentTimeMill
     val state: StateFlow<RefreshDiagnostics> = _state.asStateFlow()
     private var refreshCounter = 0L
 
+    /** Keep diagnostics aligned with the current default-plus-user watchlist. */
+    fun setTickers(symbols: List<String>) {
+        synchronized(lock) {
+            val existing = _state.value.tickers
+            val updated = symbols.distinct().associateWith { symbol ->
+                existing[symbol] ?: TickerDiagnostics(symbol)
+            }
+            _state.value = _state.value.copy(
+                totalTickers = updated.size,
+                tickers = updated,
+            )
+        }
+    }
+
     fun beginRefresh(now: Long = clock()) {
         synchronized(lock) {
             refreshCounter++

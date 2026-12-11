@@ -23,10 +23,15 @@ data class Ticker(
     val exchange: String = "US",
     val currency: String = "USD",
     val providerSymbol: String = symbol,
-)
+    /** User-added symbols may be unsupported by both providers; never fabricate a quote for them. */
+    val isUserAdded: Boolean = false,
+) {
+    val allowMockFallback: Boolean
+        get() = !isUserAdded
+}
 
-/** The fixed eight-instrument watchlist: Magnificent 7 plus SPY. */
-val TICKERS = listOf(
+/** The original default watchlist. User-added symbols are persisted separately. */
+val DEFAULT_TICKERS = listOf(
     Ticker("AAPL", "Apple Inc.", 230.0, exchange = "NasdaqGS"),
     Ticker("MSFT", "Microsoft Corporation", 430.0, exchange = "NasdaqGS"),
     Ticker("NVDA", "NVIDIA Corporation", 140.0, exchange = "NasdaqGS"),
@@ -35,7 +40,13 @@ val TICKERS = listOf(
     Ticker("GOOGL", "Alphabet Inc.", 175.0, exchange = "NasdaqGS"),
     Ticker("TSLA", "Tesla, Inc.", 350.0, exchange = "NasdaqGS"),
     Ticker("SPY", "State Street SPDR S&P 500 ETF Trust", 600.0, AssetCategory.BROAD_MARKET_ETF, "NYSEArca"),
+    Ticker("GLD", "SPDR Gold Shares", 352.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
+    Ticker("SLV", "iShares Silver Trust", 42.0, AssetCategory.COMMODITY_TRUST, "NYSEArca"),
+    Ticker("VEEV", "Veeva Systems Inc.", 276.0, exchange = "NYSE"),
 )
+
+/** Compatibility alias for the default watchlist. Runtime code uses WatchlistRepository. */
+val TICKERS = DEFAULT_TICKERS
 
 data class Levels(
     val support: Double,

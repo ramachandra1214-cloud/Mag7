@@ -18,7 +18,7 @@ import org.junit.Test
  */
 class BacktestIntegrationTest {
     @Test
-    fun realDataBacktestAcrossAllEightTickers() {
+    fun realDataBacktestAcrossAllElevenTickers() {
         assumeTrue("Set MAG7_BACKTEST=1 to run the real-data backtest", System.getenv("MAG7_BACKTEST") == "1")
         val config = BacktestConfig()
         val rows = mutableListOf<String>()

@@ -81,12 +81,12 @@ class UiFormatTest {
         assertEquals(TICKERS.size * 2, keys.distinct().size)
     }
 
-    @Test fun eightTickersAreExact() {
-        assertEquals(8, TICKERS.size)
+    @Test fun elevenDefaultTickersAreExact() {
+        assertEquals(11, DEFAULT_TICKERS.size)
         assertEquals(
-            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY"),
-            TICKERS.map { it.symbol },
+            listOf("AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "SPY", "GLD", "SLV", "VEEV"),
+            DEFAULT_TICKERS.map { it.symbol },
         )
-        assertEquals(TICKERS.size, TICKERS.map { it.symbol }.distinct().size)
+        assertEquals(DEFAULT_TICKERS.size, DEFAULT_TICKERS.map { it.symbol }.distinct().size)
     }
 }

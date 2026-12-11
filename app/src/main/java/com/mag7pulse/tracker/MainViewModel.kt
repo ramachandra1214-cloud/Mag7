@@ -27,9 +27,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _quotes = MutableStateFlow<List<Quote>>(emptyList())
     val quotes: StateFlow<List<Quote>> = _quotes.asStateFlow()
 
-    private val tickerOrderRepository = TickerOrderRepository(SharedPreferencesTickerOrderStorage(app))
-    private val _tickerOrder = MutableStateFlow(tickerOrderRepository.reconcile())
-    val tickerOrder: StateFlow<List<String>> = _tickerOrder.asStateFlow()
+    private val watchlistRepository = WatchlistRepository(SharedPreferencesWatchlistStorage(app))
+    private val _watchlist = MutableStateFlow(watchlistRepository.tickers())
+    val watchlist: StateFlow<List<Ticker>> = _watchlist.asStateFlow()
 
     private val diagnosticsTracker = DiagnosticsTracker()
     val diagnostics: StateFlow<RefreshDiagnostics> = diagnosticsTracker.state
@@ -62,8 +62,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val refreshController = RefreshController(
         scope = viewModelScope,
         fetch = {
+            val tickers = _watchlist.value
             val previous = _quotes.value.associateBy { it.symbol }
-            val result = Repository.fetchAll(diagnosticsTracker, previous) { q -> publishPartial(q) }
+            val result = Repository.fetchAll(tickers, diagnosticsTracker, previous) { q -> publishPartial(q) }
             enrichWithAlpaca(result)
         },
         onSuccess = { result, now ->
@@ -78,9 +79,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val refreshState: StateFlow<RefreshState> = refreshController.state
 
     init {
-        _quotes.value = ordered(TICKERS.map { Repository.placeholderQuote(it) })
+        val initialTickers = _watchlist.value
+        _quotes.value = ordered(initialTickers.map { Repository.placeholderQuote(it) })
+        diagnosticsTracker.setTickers(initialTickers.map { it.symbol })
         ProcessLogger.log(LogCategory.REFRESH, "ViewModel started; auto-refresh every 30s")
-        ProcessLogger.log(LogCategory.REFRESH, "Watchlist order: ${_tickerOrder.value.joinToString(", ")}")
+        ProcessLogger.log(
+            LogCategory.REFRESH,
+            "Watchlist: ${initialTickers.size} symbols (${initialTickers.joinToString(", ") { it.symbol }})",
+        )
         if (credentialManager.isConfigured()) {
             ProcessLogger.log(LogCategory.PROVIDER, "Stored Alpaca credentials loaded; live data still requires validation")
         }
@@ -102,19 +108,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun ordered(quotes: Collection<Quote>): List<Quote> {
         val bySymbol = quotes.associateBy { it.symbol }
-        return _tickerOrder.value.mapNotNull { bySymbol[it] }
+        return _watchlist.value.mapNotNull { bySymbol[it.symbol] }
+    }
+
+    fun addTicker(raw: String): String? {
+        return when (val result = watchlistRepository.add(raw)) {
+            is AddTickerResult.Rejected -> result.message
+            is AddTickerResult.Added -> {
+                val tickers = watchlistRepository.tickers()
+                _watchlist.value = tickers
+                diagnosticsTracker.setTickers(tickers.map { it.symbol })
+                val existing = _quotes.value.associateBy { it.symbol }.toMutableMap()
+                existing.putIfAbsent(result.ticker.symbol, Repository.placeholderQuote(result.ticker))
+                _quotes.value = ordered(existing.values)
+                ProcessLogger.log(
+                    LogCategory.REFRESH,
+                    "Added ticker ${result.ticker.symbol}; watchlist now ${tickers.size} symbols",
+                    result.ticker.symbol,
+                )
+                refreshController.refreshNow()
+                null
+            }
+        }
     }
 
     fun moveTicker(fromIndex: Int, toIndex: Int) {
-        _tickerOrder.value = tickerOrderRepository.move(fromIndex, toIndex)
+        val order = watchlistRepository.move(fromIndex, toIndex)
+        _watchlist.value = watchlistRepository.tickers()
         _quotes.update { ordered(it) }
-        ProcessLogger.log(LogCategory.REFRESH, "Watchlist reordered: ${_tickerOrder.value.joinToString(", ")}")
+        ProcessLogger.log(LogCategory.REFRESH, "Watchlist reordered: ${order.joinToString(", ")}")
     }
 
     fun resetTickerOrder() {
-        _tickerOrder.value = tickerOrderRepository.reset()
+        val order = watchlistRepository.reset()
+        _watchlist.value = watchlistRepository.tickers()
         _quotes.update { ordered(it) }
-        ProcessLogger.log(LogCategory.REFRESH, "Watchlist order reset to default")
+        ProcessLogger.log(LogCategory.REFRESH, "Watchlist order reset: ${order.joinToString(", ")}")
     }
 
     fun setSignalChangeNotifications(enabled: Boolean) {
@@ -138,7 +167,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return result
         }
         val now = System.currentTimeMillis()
-        val enrichment = intradayCoordinator.enrich(result.quotes, now)
+        val enrichment = intradayCoordinator.enrich(result.quotes, now, _watchlist.value)
         if (enrichment.alpacaError != null) {
             val invalid = enrichment.alpacaErrorCode == 401
             _alpacaState.update {
@@ -152,13 +181,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _alpacaState.update {
                 it.copy(
                     credentialState = CredentialState.VALID,
-                    feedStatus = "IEX ${enrichment.alpacaAnalyzed}/11; Yahoo fallback ${enrichment.yahooFallback}",
+                    feedStatus = "IEX ${enrichment.alpacaAnalyzed}/${result.quotes.size}; Yahoo fallback ${enrichment.yahooFallback}",
                     message = null,
                 )
             }
             ProcessLogger.log(
                 LogCategory.PROVIDER,
-                "Intraday route: IEX ${enrichment.alpacaAnalyzed}/11, Yahoo fallback ${enrichment.yahooFallback}",
+                "Intraday route: IEX ${enrichment.alpacaAnalyzed}/${result.quotes.size}, Yahoo fallback ${enrichment.yahooFallback}",
             )
         }
         return result.copy(quotes = enrichment.quotes)
@@ -202,7 +231,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val now = System.currentTimeMillis()
                 val verifications = withContext(Dispatchers.IO) {
-                    alpacaProvider.verifySymbols(TICKERS.map { it.providerSymbol }, now)
+                    alpacaProvider.verifySymbols(_watchlist.value.map { it.providerSymbol }, now)
                 }
                 val verified = verifications.count { it.verified }
                 _alpacaState.update {

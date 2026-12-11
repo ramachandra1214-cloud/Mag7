@@ -77,7 +77,11 @@ data class IntradayEnrichment(
  * analysis is retained. Bars from the two providers are never combined.
  */
 class IntradayCoordinator(private val alpacaProvider: AlpacaProvider?) {
-    suspend fun enrich(quotes: List<Quote>, nowMillis: Long): IntradayEnrichment = withContext(Dispatchers.IO) {
+    suspend fun enrich(
+        quotes: List<Quote>,
+        nowMillis: Long,
+        tickers: List<Ticker> = TICKERS,
+    ): IntradayEnrichment = withContext(Dispatchers.IO) {
         val provider = alpacaProvider
             ?: return@withContext IntradayEnrichment(
                 quotes = quotes,
@@ -88,17 +92,17 @@ class IntradayCoordinator(private val alpacaProvider: AlpacaProvider?) {
             return@withContext IntradayEnrichment(quotes, alpacaError = "Invalid regular-session bounds")
         }
         try {
-            val one = provider.fetchIexIntraday(TICKERS.map { it.providerSymbol }, bounds.openMillis, nowMillis)
+            val one = provider.fetchIexIntraday(tickers.map { it.providerSymbol }, bounds.openMillis, nowMillis)
             val five = runCatching {
-                provider.fetchIexBars(TICKERS.map { it.providerSymbol }, Timeframe.M5, bounds.openMillis, nowMillis)
+                provider.fetchIexBars(tickers.map { it.providerSymbol }, Timeframe.M5, bounds.openMillis, nowMillis)
             }.getOrNull()
             val fifteen = runCatching {
-                provider.fetchIexBars(TICKERS.map { it.providerSymbol }, Timeframe.M15, bounds.openMillis, nowMillis)
+                provider.fetchIexBars(tickers.map { it.providerSymbol }, Timeframe.M15, bounds.openMillis, nowMillis)
             }.getOrNull()
             var analyzed = 0
             var fallback = 0
             val updated = quotes.map { quote ->
-                val ticker = TICKERS.firstOrNull { it.symbol == quote.symbol }
+                val ticker = tickers.firstOrNull { it.symbol == quote.symbol }
                 val providerSymbol = ticker?.providerSymbol ?: quote.symbol
                 val alpaAnalysis = IntradayIntelligenceEngine.analyze(
                     IntradayInput(
